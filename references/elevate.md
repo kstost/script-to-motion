@@ -37,10 +37,12 @@ would: a frame you can explain is not therefore a good frame.
 ## 2. What the director gets
 
 Shoot fresh render.py sheets for the round (`--out <dir>/screenshots/elevate-<n>`) and give the director their full paths:
-- the whole video at `--gapframe 120`;
-- every chapter (or every 30–40 s) at `--gapframe 30`;
-- every transition and camera move frame by frame (`--from A --to B --gapframe 3`);
+- the whole video as one `--at` list: a moment per beat (each cue's hold, roughly every 4–8 s);
+- every chapter: the entrance, hold and exit of each beat (`--at`);
+- every transition and camera move at three to five `--at` moments (start, middle, landing, just after);
 - the hero frames at stage size (`--at T --res 1080p`), and small type at `--crop … --res 4k`.
+
+`--at` only, unless the user asks for range sheets (`--from/--to/--gapframe`).
 
 Also `storyboard.md` (the world bible, art direction, shot list) and `script.txt`, so it judges the picture against
 what the line says. Nothing else: no code, no logs. Before the whole build the director also scores the look-dev hero
@@ -137,7 +139,8 @@ as hero type" — not "make it more dynamic".
   first (cinematic-look.md §2). Find each new technique in cokacmotion (SKILL.md step 5) and rebuild it for this video.
 - Keep what the director said to keep. Keep the determinism rules (player-api.md §4).
 - Re-shoot exactly the stretches you changed, before and after (`--out screenshots/before`, `…/after`), run the gates
-  (`check.mjs`, `errscan.mjs`, `snapshot.mjs --seekcheck` when canvases or caches changed).
+  (`check.mjs`, `smoke.mjs`, `snapshot.mjs --seekcheck` when canvases or caches changed; `errscan.mjs` only when the
+  user asks for it).
 - You may disagree with an upgrade: say why in one line in the next round's brief; the director decides.
 
 ## 6. Rounds, stopping, reporting

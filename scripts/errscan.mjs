@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * errscan.mjs — the cheap runtime gate in a real browser, with no screenshots: loads the page in review mode, seeks through
+ * errscan.mjs — a runtime scan in a real browser, with no screenshots: loads the page in review mode, seeks through
  * the whole video (or a range) and lists page errors and console errors/warnings — a segment that threw, a phrase that
- * when() couldn't find, a stale js/sync.js, a missing scene element. Use it after every change while the user reviews the
- * picture themselves (references/collaboration.md); snapshot.mjs is for when you need to see frames.
+ * when() couldn't find, a stale js/sync.js, a missing scene element, a file the page could not load.
+ * Run it ONLY when the user asks for it: it renders every stop, which takes many minutes on a 3D/post-processed video.
+ * The routine runtime gate is smoke.mjs (jsdom) with check.mjs (SKILL.md, references/collaboration.md).
  *
  *   node errscan.mjs <projectDir> [--from 0] [--to end] [--step 0.5]
  *

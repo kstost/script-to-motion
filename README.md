@@ -334,6 +334,8 @@ python3 render.py --screenshot --art whale --viewbox "-200 -130 400 260" --at 0,
 - **`A` 키:** 영상을 보다가 `A`를 누르면 그 순간 앞뒤 1초를 10프레임마다 찍는 명령이 복사됩니다
   (`--screenshot --from 10.66 --to 12.66 --gapframe 10 --fast --jobs 1 (check it with render.py from the script-to-motion skill)`).
   에이전트에게는 그대로 붙여 넣으면 되고, 직접 실행할 때는 영상 폴더에서 `python3 render.py ` 뒤에 괄호 앞까지만 붙여 넣습니다.
+- **`W` 키:** 그 순간 한 장만 찍는 명령이 복사됩니다(`--screenshot --at 11.66 --jobs 1 (check it with render.py from the script-to-motion skill)`).
+  가장 가볍게 확인하는 방법이고, 붙여 넣는 방법은 `A` 키와 같습니다.
 - **출력:** 다 만들면 시트 이미지의 전체 경로만 한 줄에 하나씩 나옵니다(오류·경고는 stderr). 진행 상황을 보려면 `--progress`.
 - **영상 파일:** 영상 폴더 대신 mp4·mov 등 영상 파일을 주면(`python3 render.py clip.mov --screenshot …`) 그 파일의 프레임으로
   같은 모양의 시트를 만듭니다 — 프레임 번호는 그 파일의 fps 기준, 시트는 파일 옆 `screenshots/`.
@@ -371,7 +373,7 @@ python3 render.py --screenshot --art whale --viewbox "-200 -130 400 260" --at 0,
 
 주소 뒤 옵션: `?warm` 예열하고 재생 · `?watch` 예열하고 끊김 감시 재생 · `?t=12.5` 그 시각부터 · `?fc` 프레임 번호
 
-재생 중 단축키: Space 재생/정지 · ←/→ 0.5초 이동(Shift 5초) · Shift+> / Shift+< 배속(검수용, 3배속까지) · F 전체화면 · C 자막 · S 위치 복사 · A 스크린샷 명령 복사(에이전트에게 붙여 넣을 안내 포함) · D 디버그(초 단위 시각, Shift를 누른 채 마우스를 좌우로 움직이면 미세 이동) · R 처음부터(1배속으로 돌아감)
+재생 중 단축키: Space 재생/정지 · ←/→ 0.5초 이동(Shift 5초) · Shift+> / Shift+< 배속(검수용, 3배속까지) · F 전체화면 · C 자막 · S 위치 복사 · A 스크린샷 명령 복사(앞뒤 1초, 에이전트에게 붙여 넣을 안내 포함) · W 그 순간(--at) 스크린샷 명령 복사 · D 디버그(초 단위 시각, Shift를 누른 채 마우스를 좌우로 움직이면 미세 이동) · R 처음부터(1배속으로 돌아감)
 
 배속은 만드는 중에 빨리 넘겨 보기 위한 검수용입니다. 녹음되는 음성과 `render.py`로 만든 MP4의 소리는 언제나 1배속이고,
 녹화를 시작할 때 누르는 `R`은 배속을 1배로 되돌립니다.

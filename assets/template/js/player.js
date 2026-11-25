@@ -23,9 +23,9 @@
   const lang = (DATA && DATA.lang) || document.documentElement.lang || 'ko';
   const TXT = {
     ko: { loading: '불러오는 중…', play: '재생', dropLabel: '프레임 드랍', normal: '보통', copied: '복사됨', copyFailed: '복사하지 못했어요',
-          shotCopied: '스크린샷 명령 복사됨' },
+          shotCopied: '스크린샷 명령 복사됨', atCopied: '이 순간(--at) 스크린샷 명령 복사됨' },
     en: { loading: 'Loading…', play: 'Play', dropLabel: 'Frame drop', normal: 'normal', copied: 'Copied', copyFailed: 'Could not copy',
-          shotCopied: 'Screenshot command copied' },
+          shotCopied: 'Screenshot command copied', atCopied: 'Screenshot command for this moment (--at) copied' },
   }[lang.startsWith('ko') ? 'ko' : 'en'];
 
   // ---------- state ----------
@@ -715,6 +715,11 @@
       // + a short note in parentheses for whoever it is pasted to (an agent); in a terminal, paste up to the parenthesis
       const cmd = `--screenshot --from ${from.toFixed(2)} --to ${to.toFixed(2)} --gapframe 10 --fast --jobs 1 (check it with render.py from the script-to-motion skill)`;
       copyText(cmd).then((ok) => toast(ok ? TXT.shotCopied + ' · ' + clockText(from) + '–' + clockText(to) : TXT.copyFailed, 1400));
+    }
+    else if (is('KeyW', 'w', 'W')) {
+      // W: the render.py command for exactly this moment (--at): one tile, the cheapest look; pasted like A's command
+      const cmd = `--screenshot --at ${t.toFixed(2)} --jobs 1 (check it with render.py from the script-to-motion skill)`;
+      copyText(cmd).then((ok) => toast(ok ? TXT.atCopied + ' · ' + clockText(t) : TXT.copyFailed, 1400));
     }
     else if (is('KeyD', 'd', 'D')) ui.toggleDebug();
   });

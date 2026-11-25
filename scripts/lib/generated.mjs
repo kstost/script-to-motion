@@ -105,6 +105,22 @@ export function recordGenerated(files, by) {
   return n;
 }
 
+/** removes the records `drop(relPath, entry)` picks (e.g. ones an older tool version should never have written);
+ *  returns how many were removed */
+export function forgetGenerated(root, drop) {
+  let n = 0;
+  withLock(root, () => {
+    const rec = readRecord(root);
+    for (const [r, e] of Object.entries(rec.files)) if (drop(r, e)) { delete rec.files[r]; n++; }
+    if (!n) return;
+    const files = Object.fromEntries(Object.keys(rec.files).sort().map((k) => [k, rec.files[k]]));
+    const tmp = path.join(root, `generated.${process.pid}.tmp.json`);
+    fs.writeFileSync(tmp, JSON.stringify({ note: NOTE, files }, null, 1) + '\n');
+    fs.renameSync(tmp, path.join(root, RECORD));
+  });
+  return n;
+}
+
 /** every file under a folder (recursively, links not followed) as absolute paths — what a tool wrote there */
 export function filesUnder(d) {
   const out = [];

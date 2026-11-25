@@ -47,7 +47,8 @@ On a Mac: Metal drawing and VideoToolbox encoding. README 「MP4로 굽기」 ha
 
 ## 3. Contact sheets (`--screenshot`)
 Every `--gapframe`-th frame of the range (or every `--at` time) is captured at **480p** (or `--res`, `--crop`) and laid
-out on a grid, one image per sheet. **It is the only way the picture is looked at** (SKILL.md → Looking at the picture):
+out on a grid, one image per sheet. **It is the only way the picture is looked at** (SKILL.md → Looking at the picture; the one other image an agent may
+open is a Cycles preview of a Blender asset its own run wrote into `screenshots/blender/`):
 every need has an option below, so nothing else ever takes or opens a picture. The user's
 guide (Korean, step by step, recipes, troubleshooting) is `docs/screenshot.md` — point the user there.
 
@@ -117,7 +118,9 @@ textures, shaders and art are baked at load, and without a GPU all of it is draw
 once per command, and many `--res 1080p` moments (one tile per sheet) cost one build plus each tile's own seek and
 capture. So the moments one look needs go into one command (one `--at` list, one range), not one command each. A 41-minute video at `--gapframe 300` is about 490 tiles, 21 sheets.
 
-**Choosing the gap**
+**Choosing the gap** — for ranges the user asks for (or runs themselves). An agent looks with `--at` only (a few
+exact moments: a beat's entrance, hold and exit; three to five moments across a transition) unless the user asks for a
+range.
 
 | to see | gap at 60 fps |
 |---|---|
@@ -128,19 +131,22 @@ capture. So the moments one look needs go into one command (one `--at` list, one
 
 ## 4. Sheets are how the agent looks
 - **Work you do on your own** (the first build, an improvement you decide on, a redesign): make sheets yourself and look
-  at them. Use the whole video, then each chapter, then the key moments and transitions (references/visual-review.md),
+  at them, with `--at` moments only unless the user asks for a range. Use the whole video (a moment per beat), then each
+  chapter, then the key moments and transitions (references/visual-review.md),
   and keep improving until a pass finds nothing. It is the one way you look at the picture — absolute: no screenshot code
   of your own, no ffmpeg frame grabs, no image another tool left. A clip the user gave you is looked at the same way:
   `render.py <clip> --screenshot --out <dir>/screenshots/clips/<key>`.
 - **A fix the user asks for:** implement it, and don't shoot it (collaboration.md §3).
-- **When the user wants to look at a stretch together** (or asks you to look): run the command for the range around
-  their note with a gap from the table, or open the sheet images they made (ordinary image files; the shared folder
-  makes them readable here).
+- **When the user wants to look at a stretch together** (or asks you to look): run `--at` moments around their note,
+  or the range they ask for or paste (the A key's command), or open the sheet images they made (ordinary image files;
+  the shared folder makes them readable here).
 - The player's **A** key copies that command for the moment on screen: `--screenshot --from t−1 --to t+1 --gapframe 10
   --fast --jobs 1 (check it with render.py from the script-to-motion skill)` (clamped to the video; no project name). The
   note in parentheses is for an agent it is pasted to: run `python3 render.py <dir>` with the options before it (in a
   terminal the user pastes it after `python3 render.py ` in the project folder, without the parenthesis). Without
   `--progress` the run prints only the sheets' full paths — open those images.
+- The player's **W** key copies the command for exactly the moment on screen: `--screenshot --at T --jobs 1 (check it
+  with render.py from the script-to-motion skill)` — one tile, the cheapest look. Run and open it the same way.
 - Refer to tiles by the label under them (`485 0:08.08 [op02]`): that time and cue id are what the user pastes from the
   player, so a fix can be named exactly.
 - A default tile is 480p: judge composition, timing, overlaps and flashes from it. Small type, a glyph, a thin line:

@@ -13,8 +13,8 @@ every other reference is applied.
 3. **A fix the user asks for: implement it, don't measure it.** "실측보다는 코드로 바로 구현한다. 확인은 사용자가 하고
    피드백을 줄것이다."
    - When the user asks for a change, don't shoot sheets or measure the result.
-   - Write the change and run the cheap gates (`check.mjs`, `errscan.mjs`, plus reading `wave.mjs` / `check_fonts.mjs` when
-     sound or text changed).
+   - Write the change and run the cheap gates (`check.mjs` and `smoke.mjs` — runtime errors and `console.error` in
+     jsdom — plus reading `wave.mjs` / `check_fonts.mjs` when sound or text changed). `errscan.mjs` runs only when the user asks for it — it seeks the whole timeline and is slow.
    - Say what changed and where (time + cue id), and stop.
    - Use layouts that align by construction (flex, shared variables) so you don't need to measure.
 

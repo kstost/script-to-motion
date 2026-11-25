@@ -9,11 +9,12 @@ what ends up in the video file. This is the loop that turns "it should look righ
 >   with `render.py --screenshot` and keep improving until a pass finds nothing. Don't hand off what you haven't seen.
 > - **A fix the user asks for:** implement it in code straight away. Don't shoot or measure it
 >   ("실측보다는 코드로 바로 구현한다. 확인은 사용자가 하고 피드백을 줄것이다"). Run the cheap gates (`check.mjs`,
->   `errscan.mjs`; read `wave.mjs` when sound or timing changed, `check_fonts.mjs` when text changed), say what changed at which time and
->   cue id, and hand over (references/collaboration.md).
-> - **When the user asks you to look** (or pastes the player's **A** command), run it and open the sheets.
+>   `smoke.mjs`; read `wave.mjs` when sound or timing changed, `check_fonts.mjs` when text changed), say what changed at which time and
+>   cue id, and hand over (references/collaboration.md). `errscan.mjs` runs only when the user asks for it.
+> - **When the user asks you to look** (or pastes the player's **A** or **W** command), run it and open the sheets.
 >
-> **render.py --screenshot is the only way you look at the picture — absolute** (SKILL.md → Looking at the picture).
+> **render.py --screenshot is the only way you look at the picture — absolute** (SKILL.md → Looking at the picture;
+> the one other image you may open is a Blender asset's Cycles preview from your own run, in `screenshots/blender/`).
 > No screenshot code of your own, no ffmpeg frame grabs, no image any other tool left behind. `snapshot.mjs` and
 > `preview_art.mjs` measure and write no picture (§4); every finding they print comes with the render.py command that
 > shows it.
@@ -35,17 +36,23 @@ what ends up in the video file. This is the loop that turns "it should look righ
 Run render.py from the project (`<dir>/render.py`, a copy sits in every project). Without `--progress` it prints only
 the full paths of the sheets: open those images. Full reference: render.md §3–4.
 
+**Agents look with `--at` only** — a few exact moments per command — unless the user asks for a range. Ranges
+(`--from A --to B --gapframe N`, `--gapframe 120` for the whole video) film every N-th frame and cost many times more;
+they are for the user's own runs, the A key's pasted command, and when the user asks for one.
+
 ```bash
-python3 <dir>/render.py <dir> --screenshot --gapframe 120            # the whole video, one tile every 2 s (60 fps)
-python3 <dir>/render.py <dir> --screenshot --from 12 --to 20 --gapframe 30   # how one beat enters, holds, leaves
-python3 <dir>/render.py <dir> --screenshot --from 7.0 --to 8.4 --gapframe 3  # a transition, a jump, a flash, frame by frame
-python3 <dir>/render.py <dir> --screenshot --from 7 --to 9 --gapframe 6 --out <dir>/screenshots/before   # keep a set
+python3 <dir>/render.py <dir> --screenshot --at 4,12,20,28,36            # the whole video: one moment per beat
+python3 <dir>/render.py <dir> --screenshot --at 12.2,15,19.6             # how one beat enters, holds, leaves
+python3 <dir>/render.py <dir> --screenshot --at 7.0,7.4,7.7,8.0,8.4      # a transition: start → middle → landing → after
+python3 <dir>/render.py <dir> --screenshot --at 7.4,8.0 --out <dir>/screenshots/before   # keep a set
 python3 <dir>/render.py <dir> --screenshot --at 11.5,23                      # exactly these moments
 python3 <dir>/render.py <dir> --screenshot --at 23 --res 1080p               # one moment at stage size: small type, detail
 python3 <dir>/render.py <dir> --screenshot --at 23 --crop 1200,600,640,360 --res 4k   # a stage rectangle at twice the pixels
 python3 <dir>/render.py <dir> --screenshot --at 66.3 --via 74.3              # a seekcheck difference, both ways + diff
 python3 <dir>/render.py <dir> --screenshot --art whale --viewbox "-200 -130 400 260" --at 0,0.6,1.2   # one js/art module
 ```
+
+For a range the user asks for:
 
 | to see | gap at 60 fps |
 |---|---|
@@ -59,8 +66,8 @@ the player's **S** key copies, so you and the user name the same moment. A tile 
 own, because an image viewer shrinks a wide sheet and the detail would be lost again.
 
 **Debugging is looking too.** Something missing, a wrong colour, a glitch you can't explain: shoot the moment
-(`--at T --res 1080p`, then `--crop` on the spot), read `errscan.mjs` for errors and missing files, and measure with the
-checks. A probe script that takes a screenshot is never the way, however quick it seems. The captions are on, as in the MP4.
+(`--at T --res 1080p`, then `--crop` on the spot) and measure with the checks; `errscan.mjs` (errors and missing
+files across the timeline) runs only when the user asks for it. A probe script that takes a screenshot is never the way, however quick it seems. The captions are on, as in the MP4.
 
 **Footage first.** When the video places clips, cut their render frames once before the first sheet:
 `node <skill>/scripts/stills.mjs <dir> --out media/render-stills --fps 60 --scale 0.4444` (render.md §5; render.py
@@ -70,18 +77,19 @@ No browser yet? See browser-setup.md (`node <skill>/scripts/setup_browser.mjs`);
 
 ## 2. The review loop
 
-1. **Whole video** — `--gapframe 120`. On the sheets the whole piece is one picture: is there variety of framing,
+1. **Whole video** — one `--at` list, a moment per beat (each cue's hold). On the sheets the whole piece is one picture: is there variety of framing,
    scale and colour, or the same layout over and over? Does the colour or the camera escalate with the story? Find
    the frozen stretches yourself: where the narrator keeps talking but nothing on screen follows the words, fix it;
    stillness that means something (a line landing, a held beat) stays.
-2. **Beat by beat** — each chapter at `--gapframe 30`. Read the tiles against storyboard.md, cue by cue.
+2. **Beat by beat** — each chapter: every beat's entrance, hold and exit as `--at` moments. Read the tiles against storyboard.md, cue by cue.
 3. **Key moments** — for every beat the story depends on (an encounter, a reveal, a push-in, the payoff), shoot the
-   stretch around it at `--gapframe 6` and check that the moment happens **on screen, while it is being said** (§5).
-4. **Transitions, frame by frame** — every cut, camera move and scale change at `--gapframe 1–3`. Look for one-frame
+   moments around it (`--at`: just before the words, on them, just after) and check that the moment happens **on screen, while it is being said** (§5).
+4. **Transitions** — every cut, camera move and scale change at three to five `--at` moments (start, middle, the
+   landing, just after; the frames either side of a cut). `snapshot.mjs --seekcheck` covers determinism. Look for one-frame
    jumps (a changed `transform-origin`), elements flashing their default state before their entrance, two scenes
    muddily overlapping, and dim or highlight states you couldn't explain in a sentence. The user scrubs in
    0.5-second steps and will see all of these.
-5. **Fix, then shoot the same stretch again** (§6). Repeat until a pass finds nothing.
+5. **Fix, then shoot the same moments again** (§6). Repeat until a pass finds nothing.
 6. **The automatic checks** (§4) before the hand-off.
 7. **Hand off** with the paths of the latest sheets, so the user can look at the same frames.
 
@@ -98,7 +106,7 @@ No browser yet? See browser-setup.md (`node <skill>/scripts/setup_browser.mjs`);
 - **Text**: large enough, readable contrast, not overlapping, not cut, sensible line breaks (Korean words
   not split), no orphaned single syllable.
 - **Attached things stay attached**: in every camera/parent move, a light's glow and flare stay on the
-  light, a weight on its rope, a label on its object (`--gapframe 6` across the move).
+  light, a weight on its rope, a label on its object (`--at` moments across the move).
 - **Effects that are physically right**: lens flares only on lights a camera would see (none on a light
   seen from under water — there it's a soft diffuse glow); bubbles rise, dust settles, shadows fall away
   from the light.
@@ -112,7 +120,7 @@ No browser yet? See browser-setup.md (`node <skill>/scripts/setup_browser.mjs`);
   "glow clipped into a box" warning (§4) as well.
 - **Expressive type** (type-fx.md): the line is readable and still while it is spoken; the break, melt or
   dissolve lands on the stressed word, not after it; the swap from text to its copies/outlines/pixels is
-  invisible (`--gapframe 1–3` across it); pieces and dust leave the frame or fade, so no debris is left in the next
+  invisible (`--at` on the frame before, of and after it); pieces and dust leave the frame or fade, so no debris is left in the next
   shot; the effect fits the line's meaning and the piece's material.
 - **Acting**: gaze direction, brows and mouth read at this size; characters face the right way.
 - **Composition**: balanced, safe margins, intentional empty space vs accidental emptiness.
@@ -159,35 +167,37 @@ pixels. Add `--crop` around the box and `--res 4k` to see it closer.
 A difference means something depends on what was played before or on the path of seeks: accumulated state,
 `Math.random` or `Date`, a cache that skips a needed write, or a timeline callback. Never ship with one.
 
-Also read the console errors — a page error means some animation never ran. `errscan.mjs` also lists every file the
-page asked for and didn't get (a missing `js/art/*.js`, `<img>`, stylesheet) and footage whose stills haven't been cut
+Also read the console errors — a page error means some animation never ran. `errscan.mjs` (run only when the user
+asks for it) also lists every file the page asked for and didn't get (a missing `js/art/*.js`, `<img>`, stylesheet) and footage whose stills haven't been cut
 (run `stills.mjs`).
 
 ## 5. Checking sync
 
 A visual should land **with or slightly before** the words it illustrates. Find the moment the words are spoken:
-`cue(id).when('phrase')` is the time you set from the take (`at` → `sync.mjs` → `js/sync.js`), estimated before. Shoot that moment at
-`--gapframe 3`, from about half a second before to half a second after, and find the first tile where the element is
-readable. It should be at or before the tile at that time.
+`cue(id).when('phrase')` is the time you set from the take (`at` → `sync.mjs` → `js/sync.js`), estimated before. Shoot that moment with
+`--at`: about half a second before, a quarter second before, the time itself and a quarter second after, and find the
+first tile where the element is readable. It should be at or before the tile at that time.
 
 ## 6. Iterating: before / after
 
 ```bash
-python3 <dir>/render.py <dir> --screenshot --from 7 --to 9 --gapframe 6 --out <dir>/screenshots/before
+python3 <dir>/render.py <dir> --screenshot --at 7.2,7.8,8.5 --out <dir>/screenshots/before
 # … fix …
-python3 <dir>/render.py <dir> --screenshot --from 7 --to 9 --gapframe 6 --out <dir>/screenshots/after
+python3 <dir>/render.py <dir> --screenshot --at 7.2,7.8,8.5 --out <dir>/screenshots/after
 ```
 A folder given with `--out` keeps other files; open the two sheets side by side. (Nothing is removed unless `--clear` is
 given, and every sheet's name holds its run time, so later runs never overwrite these.)
 
 ## 6b. Shader FX beats
 
-- Shoot every FX peak (glow, slam, rays, focus pull, shaped transition) at `--gapframe 3`: the effect must land on the
+- Shoot every FX peak (glow, slam, rays, focus pull, shaped transition) at `--at` moments (before, on the word, the
+  peak, settled): the effect must land on the
   word, then settle; an effect that is still rising after the word reads as late.
 - A tile that is one flat colour, or two different times that look identical, means the FX canvas isn't rendering or
   isn't receiving `t` — check `fx.render(t)` in `onFrame` and the console.
 - Class-C effects (afterImage, motionBlur, traa) depend on the frames before; judge them in consecutive tiles
-  (`--gapframe 1`), and say so in the hand-off if the trail matters.
+  (`--at` times one frame apart, e.g. `7.0,7.017,7.033` at 60 fps — at another `--fps`, step by 1/fps — filmed in
+  order), and say so in the hand-off if the trail matters.
 - Text drawn into 3D (`textTexture`) must show every syllable — a ☐ means the glyphs weren't loaded.
 - GPU cost isn't visible here (software rendering). Name the heavy FX beats in the hand-off and mention `?fxq=0.75`.
 
@@ -197,11 +207,12 @@ render.py makes the same sheets from a video file, so you can see what a clip th
 action is, when the result appears, where the button is, how long the waiting lasts.
 
 ```bash
-python3 <dir>/render.py <dir>/media/master/<file>.mp4 --screenshot --gapframe 60 --out <dir>/screenshots/clips/<key>
+python3 <dir>/render.py <dir>/media/master/<file>.mp4 --screenshot --at 2,9,15,22 --out <dir>/screenshots/clips/<key>
 ```
 
-- The frame numbers on a clip's sheet count in the clip's own fps (`--gapframe 60` at 30 fps is a tile every 2 s).
-  Pick the gap from its length: the whole clip at a glance first, then the stretch you will use at a smaller gap.
+- `--at` times are seconds in the clip, snapped to its frames. Spread the first moments over the whole clip, then
+  look closer at the stretch you will use. A range (`--gapframe`, counted in the clip's own fps) only when the user
+  asks for one.
 - Always pass `--out` under `<dir>/screenshots/`. Without it the sheets land beside the video file, mixed in with the
   project's footage (render.py records them in generated.json either way).
 - **Detail in a clip** (a small button in a screen recording, the text of a generated result): the same command with

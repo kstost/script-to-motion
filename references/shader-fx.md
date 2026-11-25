@@ -86,8 +86,8 @@ The player sets `t` every frame; snapshots seek. Shaders must therefore read **`
 
 C detail: `afterImage`, `motionBlur`, `traa` did not become bit-exact after a seek even with 1–90 warm-up frames
 (history render targets have no reset; velocity's previous matrices follow `frameId`). Two fresh runs played
-in order were identical. Use C effects where the trail/blur reads as motion, and judge them on render.py sheets at `--gapframe 1`
-(frames filmed in order), not from single seeks.
+in order were identical. Use C effects where the trail/blur reads as motion, and judge them on render.py sheets at `--at` times one frame
+apart (1/fps: `7.0,7.017,7.033` at 60 fps; filmed in order), not from single seeks.
 
 Also replace, when porting official examples: `oscSine(time)`, `Math.random()`, `scanlines(…, speed > 0)`.
 `check.mjs` flags TSL `time`, `film(`, non-awaited `StageFX.create` / `textTexture`, `renderer.render`,

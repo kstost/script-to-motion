@@ -14,6 +14,7 @@ the same tools a native MCP client gets, wrapped in scripts so they work in any 
 6. Using it — as native MCP tools in your agent
 7. The tools, and what works headless
 8. Writing asset scripts (web-ready rules)
+8b. Kits, sets and markers (lessons from a 12-tower city and an interior)
 9. The asset workflow inside a video project
 10. Troubleshooting
 11. Safety
@@ -45,7 +46,9 @@ you (the agent) ──▶ blender_mcp.mjs ──▶ mcp_client.py ──stdio─
   not installed into Blender's preferences.
 - Calls go through the real MCP protocol, so behaviour matches a native MCP client exactly.
 - Environment variables understood by the server: `BLENDER_MCP_HOST`, `BLENDER_MCP_PORT` (default 9876),
-  `BLENDER_PATH` (used by the `*_for_cli` tools). The wrapper sets them.
+  `BLENDER_PATH` (used by the `*_for_cli` tools). The wrapper sets them, and `mcp_client.py` passes them on to the
+  server it starts (the MCP SDK starts a server with a minimal environment; before this was fixed every call went
+  to 9876 whatever `--port` said).
 
 ## 3. Preparation — setup_blender.mjs
 
@@ -99,7 +102,7 @@ S=<skill>/scripts
 node $S/blender_mcp.mjs start [--blend file.blend] [--port 9876]   # ~1–2 s; log in logs/blender-<port>.log
 node $S/blender_mcp.mjs status                                       # version, open file, objects
 node $S/blender_mcp.mjs tools                                        # the 26 tools
-node $S/blender_mcp.mjs run assets3d/mug.py --prelude --log <project>/assets3d/mcp-calls.jsonl
+node $S/blender_mcp.mjs run assets3d/mug.py --prelude --log <project>/assets3d/mcp-calls-mug.jsonl
 node $S/blender_mcp.mjs call get_objects_summary
 node $S/blender_mcp.mjs call get_object_detail_summary '{"name": "Cup"}'
 node $S/blender_mcp.mjs call search_api_docs '{"query": "gltf export"}'
@@ -112,6 +115,15 @@ node $S/blender_mcp.mjs stop
 - The Blender session **persists between calls** (state stays until `stop`), so you can build in steps and
   inspect in between. Start with `--blend` to continue work on a saved file.
 - Always `stop` when done — it's a background process.
+- **Several agents at once: one Blender each, on its own port.** Give every command the same `--port` (`start`, `run`,
+  `call`, `status`, `stop` — 9876, 9877, …), its own call log (`--log assets3d/mcp-calls-<asset>.jsonl`) and its own
+  asset names. Before the first `run`, `status --port N` must show your file and objects (or an empty scene): a
+  script starts with `reset_scene()`, so a call that reaches someone else's Blender wipes their work. That happened
+  once: misrouted calls reset another agent's room scene and `save_as`'d it under the wrong name, and its exported
+  GLB had to be checked for the other asset's nodes and materials before it could be used.
+- `--prelude` re-defines the helpers on every `run`; the Blender session itself keeps everything else. A script can
+  leave a function behind for later calls, e.g. `bpy.app.driver_namespace["kit_preview"] = render_preview`, then
+  re-render one preview through a short `run` without rebuilding the asset.
 
 ## 6. Using it — as native MCP tools in your agent
 
@@ -137,19 +149,35 @@ native tools talk to the same Blender, so they can be mixed.
 | UI | `get_screenshot_of_window_as_image/_json`, `get_screenshot_of_area_as_image`, `jump_to_*` | ✗ "not available in background mode" |
 | render | `render_thumbnail_to_path`, `render_viewport_to_path` | needs a scene camera; EEVEE/Workbench need a GPU — without one they fail. Render with **Cycles (CPU)** via `execute_blender_code` if you need a Blender-side picture |
 
-To *see* an asset, the best check is the real target: embed it and shoot the video with `render.py --screenshot`
+To *see* an asset, the best check is the real target: embed it and shoot the video with `render.py --screenshot --at …`
 (threejs-3d.md). A Cycles still is useful only to judge the model before export:
 
 ```python
 scene = bpy.context.scene
-scene.render.engine = "CYCLES"; scene.cycles.samples = 16
-scene.render.resolution_x, scene.render.resolution_y = 640, 480
-bpy.ops.object.camera_add(location=(2.5, -2.5, 2), rotation=(1.1, 0, 0.78)); scene.camera = bpy.context.object
-bpy.ops.object.light_add(type="SUN", location=(3, -3, 5))
-scene.render.filepath = "/abs/path/preview.png"; bpy.ops.render.render(write_still=True)
+scene.render.engine = "CYCLES"; scene.cycles.device = "CPU"; scene.cycles.samples = 24
+scene.render.resolution_x, scene.render.resolution_y = 960, 540
+prev = bpy.data.collections.new("_Preview"); scene.collection.children.link(prev)   # rig: never exported, never saved
+cam = bpy.data.objects.new("PrevCam", bpy.data.cameras.new("PrevCam")); prev.objects.link(cam)
+cam.location, cam.rotation_euler = (2.5, -2.5, 2), (1.1, 0, 0.78); scene.camera = cam
+sun = bpy.data.objects.new("PrevSun", bpy.data.lights.new("PrevSun", "SUN")); prev.objects.link(sun)
+scene.render.filepath = "/abs/project/screenshots/blender/cup_front.png"; bpy.ops.render.render(write_still=True)
+for o in list(prev.objects): bpy.data.objects.remove(o, do_unlink=True)   # (removing only the collection leaves them)
+bpy.data.collections.remove(prev)
 result = {"preview": scene.render.filepath}
 ```
-(then open the PNG and look at it).
+(tested: Blender 5.1.2, Cycles CPU; the `run` recorded the still, the `.glb` and the `.blend`, and no `.blend1`)
+
+- **Write previews to `<project>/screenshots/blender/<asset>_<view>.png`.** A preview your own `run` wrote there is
+  the one image besides render.py sheets you may open (SKILL.md → Looking at the picture); the look guard allows
+  images only in a `screenshots/` folder, and `run` records the stills it wrote there in `generated.json`, so
+  `check.mjs` accounts for them. A preview written anywhere else can't be opened, and one written by `call` is not
+  recorded. It judges the model before export; how it looks in the video is judged on render.py sheets.
+- **Cost:** under Rosetta (x86_64 Blender on Apple-silicon Docker) a 960×540 Cycles CPU still at 24–32 samples takes
+  about 25 s. Put the views in a list at the top of the script (`PREVIEWS = ["desk", "wide"]`) and set it to `[]`
+  when you only re-export.
+- **The rig stays out of the asset:** cameras, lights, a backdrop or a stand-in city go into the `_Preview`
+  collection. Export the asset's own objects (`export_glb(path, objects=[…])`) and remove the rig — its objects, then
+  the collection — before `save_blend`; the script recreates it.
 
 ## 8. Writing asset scripts (web-ready rules)
 
@@ -187,6 +215,53 @@ Rules that make assets behave in three.js:
   `OutlineEffect` (threejs-3d.md), not from Blender Freestyle.
 - Put `stats()` and the export result in `result`, and read them: unexpected bounds or triangle counts are
   the quickest sign something went wrong.
+- **Axes, exactly**: a Blender point (x, y, z) is (x, z, −y) in three.js. Blender −Y (the front) is three.js +Z;
+  Blender +Y (e.g. a window wall at y = 2.0) is three.js z = −2.0. Write the three.js coordinates of everything the
+  scene code needs (corners, markers, cameras) into the script's `result` or the hand-off, so nobody converts by hand.
+- **Emission** survives as `KHR_materials_emissive_strength` (a lamp bulb at 9–12, LED strips 5–6, a screen at 1).
+  Bloom in the video decides how much reads as glow: tune these against its threshold, and name emissive materials
+  by role (`EmitWindow`, `EmitLamp`, `EmitRed`) so the scene code can find and dim them.
+- **Also survive export**: a coat layer (as `KHR_materials_clearcoat`, e.g. lacquered wood), glass as
+  `alphaMode` BLEND with a low alpha (~0.07), double-sided materials.
+- **Textures are painted by the script**, not downloaded: fill a `bpy.data.images` image from numpy (wood grain,
+  floor boards, a rug), pack it (`img.pack()`), and it travels inside the GLB as an image. Keep them small (three JPEGs of 512–1024 px,
+  about 230 KB together).
+- **Backups**: `save_blend()` saves without a `.blend1` backup (a backup in `assets3d/` would be recorded as a
+  generated file and leave a stale record when deleted).
+
+## 8b. Kits, sets and markers (lessons from a 12-tower city and an interior)
+
+**A kit: many parts in one GLB.** When the scene code places, repeats and scales parts (a crown per tower, facade
+modules, drones, street props), build them all in one script and one GLB (`city_kit.glb`, 94k triangles):
+- **One root per part** (`Crown_rs`, `Fins_A`, `Drone`, `StreetLamp` …), resting on the ground plane at the origin,
+  facing the front (three.js +Z). Each root is one mesh with several materials; the parts the code moves are named
+  children with their own pivot.
+- **Model at a unit the code can scale**: e.g. every crown for a roof 1 wide, every facade module as a 1 × 1 face
+  with the wall plane at its pivot. The scene code then scales by the real width.
+- **Put pivots where things attach or turn**: a sign band's pivot at the centre of its front face, a rotor's at the
+  motor top (spin about local Y), a lamp head's at the lens. Name the attach points (`SignBand_<k>`, `LampHead`,
+  `LampBulb`) so lights and DOM labels can be fixed to them.
+- **Stretchable vs tiled**: a part that is a pure extrusion (vertical fins) can be stretched to any height
+  (`scale.y`) without distortion; a part with floor detail (a frame with spandrels) is instanced unstretched every
+  unit so its lines stay on the texture's floor lines.
+- **Keep identity details** that the story uses (a gem-red crown for Ruby, a cyan ring for the #1 tower) as their own
+  materials, so the code can tint or pulse them per tower.
+- Report each part's footprint, height, triangles and attach points in the hand-off (a table), so the integrator
+  fits them without guessing.
+
+**A set: an interior the camera enters.** For a room the camera flies into (`studio_room.glb`, 21k triangles):
+- Real metres at scale 1; the origin at the centre of the floor; the opening the camera passes (a window pane) has
+  no bars across it.
+- **A screen that will show DOM content**: a quad of exact size (0.80 × 0.45 for 16:9), UV (0,0) bottom-left to
+  (1,1) top-right, 1–2 mm in front of the bezel, and four empties at its corners (`ScreenCorner_TL/TR/BR/BL`) whose
+  world positions the code reads every frame. Its material is the same dark colour the DOM desktop uses, so the
+  hand-over between 3D and DOM is invisible.
+- Dress it as a lived-in place (desk objects, plant, shelf, cable), with no logos or key legends.
+
+**Markers instead of lights and cameras.** `export_glb` drops lights and cameras. Put empties where they belong
+(`Markers/LampLight`, `LampLightTarget`, `ScreenLight`, `StripLight`, `Cam_Desk`, `Cam_DeskTarget` …): they export as
+nodes, and the scene code builds the three.js lights and camera shots at them (threejs-3d.md §5b). List each light's
+suggested type, colour, size and a starting intensity in the hand-off.
 
 Example (tested):
 
@@ -215,14 +290,16 @@ result = {"stats": stats(), "glb": export_glb(OUT), "blend": save_blend(OUT.repl
 
 1. Storyboard marks the beats that need a 3D asset and what the camera does there.
 2. `node $S/blender_mcp.mjs start`.
-3. Write `assets3d/<name>.py`; `run … --prelude --log assets3d/mcp-calls.jsonl`; read `result`
-   (`stats`, bounds); inspect with `get_objects_summary`; fix and re-run until right.
-   The run records in the project's `generated.json` every file Blender created or changed in `assets3d/` — write
-   the script's outputs there (`call` records nothing).
+3. Write `assets3d/<name>.py`; `run … --prelude --log assets3d/mcp-calls-<name>.jsonl`; read `result`
+   (`stats`, bounds); inspect with `get_objects_summary`; fix and re-run until right. Judge the model on Cycles
+   previews in `screenshots/blender/` (§7) before export.
+   The run records in the project's `generated.json` every binary file Blender created or changed in `assets3d/`
+   (`.glb`, `.blend`, baked textures) and the previews in `screenshots/blender/` — write the script's outputs there
+   (`call` records nothing). Scripts and call logs are plain text and stay unrecorded, so editing a script is fine.
 4. `node $S/embed_glb.mjs assets3d/<name>.glb <project>` → `models/<name>.glb.js` (+ script tag). It takes only a
    `.glb` recorded from a Blender run (unchanged since) or declared as the user's in `provenance.json`.
-5. Build the 3D layer in scenes.js (threejs-3d.md), verify on render.py sheets — `--screenshot --from a --to b
-   --gapframe 3` across the 3D moves.
+5. Build the 3D layer in scenes.js (threejs-3d.md), verify on render.py sheets — `--screenshot --at …`, three to
+   five moments across each 3D move (start, middle, landing, just after).
 6. `stop` Blender. Keep `assets3d/*.py`, `*.blend`, `*.glb` and the call log in the project — the asset
    can be regenerated or edited later.
 
@@ -236,6 +313,10 @@ result = {"stats": stats(), "glb": export_glb(OUT), "blend": save_blend(OUT.repl
 | `error while loading shared libraries: libX.so` | rerun setup (it resolves missing libs); `--check` shows the state |
 | `Cannot connect to Blender at …:9876` | not started, or another port: `blender_mcp.mjs status/start` |
 | `start` says already serving but nothing responds | a stale Blender holds the port: `stop` (only stops what it started), or use `--port 9877` |
+| calls with `--port N` change another Blender (someone else's scene reset, its file renamed) | an older `mcp_client.py` did not pass `BLENDER_MCP_PORT` to the server — update the skill; check `status --port N` before the first `run` |
+| check.mjs: `assets3d/<x>.py … changed since the skill's tool wrote it` | an older `run` recorded scripts and call logs (and, with two agents running at once, the other one's script). The next `run` drops those records |
+| check.mjs: `screenshots/blender/ … not accounted for` | previews written by an older `run` or by `call`: render them again through `run`, or move them out of the project |
+| check.mjs: a `models/<x>.glb.js` "holds font data" | an older check.mjs took bytes of the GLB's index buffer for a TrueType signature — update the skill |
 | `Empty response from Blender` | Blender crashed during the call (e.g. an EEVEE render without GPU) — check `logs/blender-<port>.log`, `start` again |
 | a script silently did nothing | wrong mode/selection — see the server's instructions: set mode, active object and selection explicitly; use `search_api_docs` |
 | exported model is huge / invisible | check `stats()` bounds (units), apply scale, triangle count; Z-up vs Y-up handled by export |

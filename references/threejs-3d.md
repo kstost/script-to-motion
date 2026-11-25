@@ -15,6 +15,7 @@ camera-from-`tl` pattern below work the same in both.
 3. Driving 3D from the timeline
 4. Recipes
 5. Look & performance
+5b. A Blender kit or set in a large scene
 6. Verify
 7. Text in 3D from glyph outlines (TypeFX)
 
@@ -107,11 +108,56 @@ To start a clip at a cue instead of t=0: `mixer.setTime(Math.max(0, t - cue('c05
 - `snapshot.mjs --perf` reports JS time per frame; GPU cost isn't measurable on machines without a GPU
   (screenshots use software rendering) — ask the user to watch 3D moves for smoothness.
 
+## 5b. A Blender kit or set in a large scene
+
+Lessons from a city of twelve towers built from one kit GLB, with an interior set the camera flies into
+(blender-mcp.md §8b for the Blender side).
+
+- **Lights at the markers.** `export_glb` drops lights and cameras; the set carries empties instead. Read their world
+  positions (`Stage3D.byName(gltf, 'LampLight').getWorldPosition(new T.Vector3())`) and build the lights there: a
+  SpotLight at the lamp aimed at its target marker, a RectAreaLight the size of the monitor screen, a DirectionalLight
+  for moonlight through the window.
+- **RectAreaLight needs `RectAreaLightUniformsLib.init()`**, which the classic build does not include (it has
+  GLTFLoader, RoomEnvironment and OutlineEffect). Test `T.RectAreaLightUniformsLib` and fall back to PointLights when
+  it is missing, so the scene still builds.
+- **Keep the number of lights fixed.** Add every light when the scene is built and switch it with `intensity`
+  (0 while its set is off screen). Adding or removing a light mid-video changes the shaders' light count, and every
+  material recompiles on the next frame: a stall in playback.
+- **An interior inside a fogged exterior:** set `material.fog = false` on the set's materials, or the city's distance
+  fog greys the room out. Show the set (`visible`) only while the camera can see it, decided from `t` in `onFrame`.
+- **Shared materials:** GLTFLoader gives every node that uses a material the same instance. Clone the material for
+  each object that must dim, tint or pulse on its own (one tower's lit windows, one tower's ring).
+- **Many copies of a kit part:** one `InstancedMesh` per material slot of the part, one instance per placement
+  matrix. Moving parts are functions of `t` (rotor angle = speed × t; stopped while parked).
+- **DOM content on a 3D screen** (a scene that keeps its real text, shown on a monitor in the room): every frame,
+  project the screen's four corner empties to stage pixels and give the 1920×1080 element (`transform-origin: 0 0`)
+  the CSS `matrix3d` homography that maps its corners onto them. Hide it when a corner is behind the camera or the
+  quad faces away, and write the style only when the matrix changes. The 3D screen material is the same colour as the
+  element's background, so the hand-over between 3D and DOM is invisible.
+
+```js
+// p = [[x,y] TL, TR, BR, BL] in stage px → the element's (0,0) (W,0) (W,H) (0,H) land on them
+function homography(p, W, H) {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = p;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  const den = dx1 * dy2 - dx2 * dy1;
+  if (Math.abs(den) < 1e-12) return null;
+  const g = (dx3 * dy2 - dx2 * dy3) / den, h = (dx1 * dy3 - dx3 * dy1) / den;
+  const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+  const r = (v) => +v.toPrecision(9);
+  return `matrix3d(${r(a / W)},${r(d / W)},0,${r(g / W)},${r(b / H)},${r(e / H)},0,${r(h / H)},0,0,1,0,${r(x0)},${r(y0)},0,1)`;
+}
+```
+
+- **Bloom and emissive strength:** emissive strengths come from Blender (`KHR_materials_emissive_strength`); with a
+  bloom pass, signs and lit text wash out when they sit above the threshold. Tune the strengths and the threshold
+  together on `--at` sheets of the brightest moments.
+
 ## 6. Verify
 
 - `smoke.mjs` stubs the 3D layer (jsdom has no WebGL) — it checks the rest of the page.
 - `render.py --screenshot` renders real WebGL (software SwiftShader when there's no GPU — slower, same picture).
-  Shoot each camera move and animation at `--gapframe 3`, check framing, lighting, that the object is where
+  Shoot each camera move and animation at three to five `--at` moments, check framing, lighting, that the object is where
   the narration says, and that DOM text doesn't collide with it. SwiftShader "GPU stall" console notes are
   filtered out as noise.
 

@@ -296,7 +296,8 @@ tl.to('#s09 .warn', { x: 12, ease: 'shake', duration: 0.6 }, 'c09');
   2×, then 2.5× and 3×; YouTube's shortcuts; narration pitch preserved; footage clips follow it; a small "1.5x" toast
   shows for 0.9 s) · `,` `.` ±1 frame when paused · Home/0 start · **R** restart+play at 1× ·
   F fullscreen · C captions (cue text; the choice is remembered in this browser) · **S copy position** ·
-  **A copy the contact-sheet command** for this moment (`--screenshot --from t−1 --to t+1 --gapframe 10 --fast --jobs 1
+  **W copy the command for exactly this moment** (`--screenshot --at T --jobs 1 (check it with render.py from the
+  script-to-motion skill)`) · **A copy the contact-sheet command** for this moment (`--screenshot --from t−1 --to t+1 --gapframe 10 --fast --jobs 1
   (check it with render.py from the script-to-motion skill)` — the note is for an agent it is pasted to; in a terminal,
   paste up to the parenthesis after `python3 render.py ` in the project folder — references/render.md) · D debug bar
   (one row: the time in seconds as --from/--to take it, the timeline with the cue and line written inside, scrubber).

@@ -14,6 +14,7 @@ from __future__ import annotations   # (`str | None` below on an older Python; t
 import argparse
 import asyncio
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,7 +48,10 @@ async def main() -> int:
     ap.add_argument("--log")
     a = ap.parse_args()
 
-    params = StdioServerParameters(command=a.server)
+    # forward the wrapper's connection settings: the SDK starts the server with a minimal default environment,
+    # so without this BLENDER_MCP_PORT never reaches it and every call goes to the default port 9876
+    fwd = {k: os.environ[k] for k in ("BLENDER_MCP_HOST", "BLENDER_MCP_PORT", "BLENDER_PATH") if k in os.environ}
+    params = StdioServerParameters(command=a.server, env=fwd)
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()

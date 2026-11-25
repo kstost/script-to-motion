@@ -97,7 +97,9 @@ function headOf(file) {
   return b.subarray(0, n);
 }
 // base64 of a font file's first bytes (wOF2, wOFF, OTTO, 00010000, true, ttcf) followed by a long run of base64
-const B64_FONT = /(?:d09GMg|d09GRg|T1RUTw|AAEAAA|dHJ1ZQ|dHRjZg)[A-Za-z0-9+/]{1000,}/;
+// a font's base64 starts where its string starts (after a quote, `base64,`, a comma …), never in the middle of another
+// base64 run: a GLB's index buffer holds 00 01 00 00 ("AAEAAA", the TrueType signature) by chance
+const B64_FONT = /(?<![A-Za-z0-9+/])(?:d09GMg|d09GRg|T1RUTw|AAEAAA|dHJ1ZQ|dHRjZg)[A-Za-z0-9+/]{1000,}/;
 
 /**
  * every font this project may use: the skill's catalogue (pinned, recommended) + the families installed from Google
@@ -304,6 +306,9 @@ function scanFonts(dir) {
     for (const m of text.matchAll(/(fontFamily|\.font)\s*[:=]\s*(['"`])((?:\\[\s\S]|(?!\2)[^\\])*)\2/g)) {
       const { v, dynamic } = val(m[2], m[3]);
       if (m[1] === 'fontFamily') { decls.push([at(m.index), v, dynamic]); continue; }
+      // ctx.font = '500 28px ' + FONT: the family is a variable concatenated after the literal (like a template
+      // string's ${…}); check_fonts.mjs sees which font the canvas text is really drawn with
+      if (/^\s*\+/.test(text.slice(m.index + m[0].length)) && /^(?:italic|oblique|normal|bold|\d{3}|\s)*(?:-?[\d.]+[a-z%]*(?:\s*\/\s*\S+)?)?\s*$/i.test(v)) continue;
       const sh = shorthandFamilies(v);
       if (sh && sh.system) system.push(`${at(m.index)}: font = '${sh.system}'`);
       else decls.push([at(m.index), sh ? sh.families : v.replace(/^(?:italic|oblique|normal|bold|\d{3}|\s)+/i, ''), dynamic]);

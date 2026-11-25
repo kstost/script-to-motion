@@ -15,8 +15,11 @@
  * exactly as a native MCP client would. Needs setup_blender.mjs first.
  * --prelude prepends scripts/blender/prelude.py (reset_scene, mat, smooth, export_glb, stats, …).
  * `run` with a script inside a video project records in its generated.json every file in <project>/assets3d/ that the
- * run created or changed (the .glb, .blend, baked textures): that is how check.mjs and embed_glb.mjs know Blender made
- * them here. Write a script's outputs into assets3d/; files Blender writes through `call` are not recorded.
+ * run created or changed (the .glb, .blend, baked textures), and the Cycles preview stills it wrote into
+ * <project>/screenshots/blender/: that is how check.mjs and embed_glb.mjs know Blender made them here. Plain-text files
+ * (the asset scripts, the --log call log) and .blend1 backups are never recorded: scripts are the agent's own code and
+ * stay editable, and another agent editing its script while this run is going must not be taken for this run's output.
+ * Write a script's outputs into assets3d/; files Blender writes through `call` are not recorded.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,7 +27,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { projectOf, recordGenerated, sha256File, filesUnder } from './lib/generated.mjs';
+import { projectOf, recordGenerated, forgetGenerated, sha256File, filesUnder } from './lib/generated.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BASE = path.join(os.homedir(), '.cache', 'motion-video-deps', 'blender');
@@ -153,16 +156,25 @@ switch (cmd) {
   }
   case 'run': {
     if (!pos[0]) die('usage: blender_mcp.mjs run script.py [--prelude] [--log file.jsonl]');
-    // what assets3d/ holds before the run: afterwards every file that is new or different was written by this run
+    // what assets3d/ (and the preview folder screenshots/blender/) hold before the run: afterwards every file that is
+    // new or different was written by this run — except plain text (the agent's scripts, the call log: check.mjs
+    // accepts them unrecorded, and a record would turn the next edit of a script into an error) and .blend1 backups
     const root = projectOf(pos[0]);
     const a3d = root && path.join(root, 'assets3d');
-    const before = new Map(a3d ? filesUnder(a3d).map((f) => [f, sha256File(f)]) : []);
+    const shots = root && path.join(root, 'screenshots', 'blender');
+    const OWN_TEXT = /\.(py|jsonl|json|txt|md|log)$|\.blend\d+$/i;
+    const watched = () => [a3d, shots].flatMap((d) => (d && fs.existsSync(d) ? filesUnder(d) : [])).filter((f) => !OWN_TEXT.test(f));
+    const before = new Map(a3d ? watched().map((f) => [f, sha256File(f)]) : []);
     const r = runScript(pos[0], { prelude: !!opt.prelude, log: typeof opt.log === 'string' ? opt.log : undefined });
     report(r.body, r);
     if (a3d) {
-      const made = filesUnder(a3d).filter((f) => before.get(f) !== sha256File(f));
+      const made = watched().filter((f) => before.get(f) !== sha256File(f));
       const n = recordGenerated(made, 'blender_mcp.mjs run');
       if (n) console.log(`recorded in generated.json: ${made.map((f) => path.relative(root, f)).join(', ')}`);
+      // records an older version of this tool wrote for scripts, call logs and .blend1 backups: drop them (plain text
+      // needs no record, and a stale one makes check.mjs call the next edit of a script a changed generated file)
+      const old = forgetGenerated(root, (r, e) => e.by === 'blender_mcp.mjs run' && OWN_TEXT.test(r));
+      if (old) console.log(`dropped ${old} outdated record(s) of scripts/logs/backups from generated.json`);
     }
     process.exit(r.ok && (!r.body || r.body.status !== 'error') ? 0 : 1);
   }

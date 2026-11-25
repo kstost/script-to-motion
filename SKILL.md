@@ -107,7 +107,7 @@ fullscreen), timing can be regenerated when the script changes, and the whole th
                         with its sha256 — written by the tools only (lib/generated.mjs, render.py)
   (optional) licenses/cokacmotion-LICENSE.txt   when a block of code is substantially a cokacmotion demo's (MIT)
   (footage) media/master/ (full-quality sources, may be a symlink) · media/stills/ (review frames, stills.mjs)
-  (3D only) vendor/three/ (classic Stage3D or FX StageFX build), models/<name>.glb.js, assets3d/<name>.py|.blend|.glb|mcp-calls.jsonl
+  (3D only) vendor/three/ (classic Stage3D or FX StageFX build), models/<name>.glb.js, assets3d/<name>.py|.blend|.glb|mcp-calls-<name>.jsonl
 ```
 
 It plays offline from `file://` — no server, no CDN.
@@ -121,20 +121,29 @@ It plays offline from `file://` — no server, no CDN.
 - **A question gets an answer, not a work session.** Answer with the facts and stop; propose a change in one line and
   wait for the go-ahead.
 - **Report numbers completely** — every factor that changed a result, everything that is not done.
-- **A fix the user asks for: implement it, don't measure it.** Change the code and run the cheap gates (`check.mjs`,
-  `errscan.mjs`; read `wave.mjs` for dead air when sound or timing changed, `check_fonts.mjs` when text changed). Don't shoot or measure the result. Say
+- **A fix the user asks for: implement it, don't measure it.** Change the code and run the cheap gates (`check.mjs`
+  and `smoke.mjs` — the page booted in jsdom: runtime errors and `console.error`, such as a chapter builder failing
+  inside its try/catch; read `wave.mjs` for dead air when sound or timing changed, `check_fonts.mjs` when text changed). Don't shoot or measure the result. Say
   what changed at which time and cue id. Notes arrive as `0:55.12 / 9:13.99 [op05] 대사…` (the player's S key).
+- **`errscan.mjs` runs only when the user asks for it.** It seeks the whole timeline in a real browser and renders every
+  stop, which takes many minutes on a 3D/post-processed video. It is never a routine gate: not after a fix, not at a
+  hand-off, not in a subagent's brief. The routine runtime check is `smoke.mjs` (and the console errors
+  `snapshot.mjs` reports when you run it).
 - **Work you do on your own: look at it with `render.py --screenshot`, and improve it until it is right.** This covers
   the first build, anything you decide to improve, and a redesign you carry out.
-  - The command is `python3 <dir>/render.py <dir> --screenshot --from A --to B --gapframe N`. It films 480p frames,
-    every N-th, the same way it films the MP4, into grids with frame · time · cue under each in `<dir>/screenshots/`,
-    and prints the sheets' full paths: open them. Sheets pile up there (each name holds its run time and what it
-    shows; nothing is removed), so open the paths this run printed. `--clear` removes earlier sheets: never pass it
-    unless the user asks for it.
+  - The command is `python3 <dir>/render.py <dir> --screenshot --at T1,T2,…`: a few exact moments. It films those
+    frames at 480p, the same way it films the MP4, into a grid with frame · time · cue under each tile in
+    `<dir>/screenshots/`, and prints the sheets' full paths: open them. Sheets pile up there (each name holds its run
+    time and what it shows; nothing is removed), so open the paths this run printed. `--clear` removes earlier sheets:
+    never pass it unless the user asks for it.
+  - **Look with `--at` only, unless the user asks otherwise** (every agent, every look). Pick the moments that answer
+    the question: a beat's entrance, hold and exit; three to five moments across a transition (its start, the
+    middle, the frame where the move lands, one just after). Range sheets (`--from/--to/--gapframe`) film every N-th
+    frame of a stretch and cost many times more; run one only when the user asks for it.
   - A clip the user gave you is looked at the same way: `render.py <clip file> --screenshot`.
   - It is the only way you look at the picture — absolute, every situation, every agent (next section).
-  - The player's **A** key copies such a command for the moment on screen. When the user pastes it, they are asking
-    you to look.
+  - The player's **A** key copies such a command for the moment on screen (a ±1 s stretch); **W** copies the command
+    for exactly that moment (`--at T`). When the user pastes either, they are asking you to look.
 - **The user makes the MP4** — by screen recording or with the project's `render.py`. Don't render an MP4 yourself
   unless asked, and don't remind that a file is stale.
 - **Re-create, don't decorate**: a design request rebuilds the scene from a concept; big jobs go chapter by chapter.
@@ -171,12 +180,12 @@ full paths; open those images and no other. There is no exception for speed, siz
 
 | to see | command (`python3 <dir>/render.py <dir> --screenshot` + …) |
 |---|---|
-| the whole video · one beat · a transition frame by frame | `--gapframe 120` · `--from A --to B --gapframe 30` · `--from A --to B --gapframe 1–3` |
-| exact moments (a warning's time, the frame the user named) | `--at 11.5,23` |
+| exact moments — **the way agents look** (a beat's entrance/hold/exit, 3–5 moments across a transition, a warning's time, the frame the user named) | `--at 11.5,12.2,23` |
+| a stretch, every N-th frame — **only when the user asks for it** | `--from A --to B --gapframe N` (`--gapframe 120` alone: the whole video) |
 | small type, a glyph, a thin line, 4K sharpness | `--at T --res 1080p` (one stage-size tile per image) · `--at T --crop X,Y,W,H --res 4k` (a stage rectangle, 2×) |
 | a frame that differs when reached another way (`snapshot.mjs --seekcheck` prints this command) | `--at T --via SEC`: [in order \| from SEC \| difference], the differing pixels marked and counted |
 | one illustration module (`js/art/*.js`) on its own | `--art NAME --viewbox "X Y W H" --at 0,0.6,1.2 [--state JSON] [--opts JSON] [--group]` |
-| a clip the user gave you, a screen recording, a rendered MP4 | `python3 <dir>/render.py <clip file> --screenshot …` — the same `--from/--to/--gapframe`, `--at`, and for detail `--res 1080p` or `--crop X,Y,W,H` in the file's own pixels (1:1) |
+| a clip the user gave you, a screen recording, a rendered MP4 | `python3 <dir>/render.py <clip file> --screenshot …` — the same `--at` (ranges only when the user asks), and for detail `--res 1080p` or `--crop X,Y,W,H` in the file's own pixels (1:1) |
 | before / after a change | the same command twice, `--out <dir>/screenshots/before` and `--out <dir>/screenshots/after` |
 
 A project made before these options has an older `render.py` that does not know them: copy the skill's over it
@@ -190,6 +199,11 @@ when the copy differs). An unknown option is never a reason to look another way.
 - grab frames from the MP4, a render or a clip with ffmpeg (or anything else) to look at them;
 - open an image that no render.py --screenshot run printed: probe PNGs, preview folders, `.snapshots/` leftovers, diff
   images you made.
+
+**The one other image you may open:** a Cycles preview of a Blender asset that your own `blender_mcp.mjs run` wrote
+into `<dir>/screenshots/blender/` (the run prints and records it). It shows the model before export, not the video:
+use it to judge shape, materials and proportions while the asset is built (blender-mcp.md §7). How the asset looks
+in the video is judged only on render.py sheets, as everything else.
 
 The skill's other tools measure and write no picture: `snapshot.mjs` (layout warnings, `--seekcheck`, `--safezone`,
 `--perf`), `preview_art.mjs` (a module's determinism and console errors), `errscan.mjs`, `check_fonts.mjs`. Each prints
@@ -508,8 +522,8 @@ project (all of it but `.git/`, links followed) only when it is one of these:
   ```
 - **written by a tool of the skill**, recorded in `generated.json` with the same sha256. The tools record what they
   write: `tts.mjs` (takes in `.tts-cache/`, `audio/`), `stills.mjs`, `enable_3d.mjs` (the
-  three.js build in `vendor/three/`), `embed_glb.mjs`, `blender_mcp.mjs run` (what Blender wrote into `assets3d/`
-  during the run) and `render.py` (movies, sheets). Never
+  three.js build in `vendor/three/`), `embed_glb.mjs`, `blender_mcp.mjs run` (the binary files Blender wrote into `assets3d/` during the
+  run, and its preview stills in `screenshots/blender/`; never the scripts or call logs) and `render.py` (movies, sheets). Never
   write or edit `generated.json` yourself, and never replace a recorded file: run the tool again.
 - an installed **font** or **vendor** file, unmodified (sha256 pinned in `fonts/fonts.lock.json`, the catalogues);
 - **plain text** the project is written in (.html .css .js .json .md .txt .srt .py …, valid UTF-8). In it, these are
@@ -523,8 +537,8 @@ Everything else fails. A tool's output from before the tools kept `generated.jso
 (`stills.mjs`, `render.py`, `tts.mjs` for `audio/`); cached takes in `.tts-cache/` cost credits to
 record again, so ask the user and, with their OK, run `tts.mjs <dir> --record-cache` once (it records only the cached
 takes of the script's own cues). `embed_glb.mjs` takes only a `.glb` recorded from a Blender run or declared as the
-user's. What the page loads from the network is seen where it really runs: `errscan.mjs` reports every request that
-isn't to the project's files, and `render.py` stops on one. In the hand-off, say that all visuals were made for this
+user's. What the page loads from the network is seen where it really runs: `render.py` stops on a request that isn't
+to the project's files, and `errscan.mjs` (run only when the user asks for it) reports every such request. In the hand-off, say that all visuals were made for this
 video and list the user-provided assets.
 
 What no check can see: someone else's artwork copied into code (SVG path data pasted inline, an image turned into a
@@ -953,7 +967,7 @@ S=<skill>/scripts
 node $S/setup_blender.mjs --check && node $S/setup_blender.mjs   # once per machine (~400 MB, no sudo; self-test; Python ≥ 3.10, --python <exe>)
 node $S/enable_3d.mjs <dir> [--fx | --classic]                   # three.js into the project (--fx: shader FX build; --classic switches back)
 node $S/blender_mcp.mjs start                                    # background Blender + official add-on
-node $S/blender_mcp.mjs run <dir>/assets3d/cup.py --prelude --log <dir>/assets3d/mcp-calls.jsonl
+node $S/blender_mcp.mjs run <dir>/assets3d/cup.py --prelude --log <dir>/assets3d/mcp-calls-cup.jsonl
 node $S/blender_mcp.mjs call get_objects_summary                 # inspect; iterate on the script
 node $S/embed_glb.mjs <dir>/assets3d/cup.glb <dir>               # → models/cup.glb.js
 node $S/blender_mcp.mjs stop
@@ -965,8 +979,16 @@ node $S/blender_mcp.mjs stop
   user-space runtime — setup handles it.
 - Asset scripts are idempotent, return `result` (use `stats()`), export with `export_glb()`; keep
   `.py`, `.blend`, `.glb` in `assets3d/`. Tell the user in one line before the first Blender download.
-- Verify the 3D on render.py sheets: `--screenshot --from a --to b --gapframe 3` across every 3D move and every FX
-  peak. Shaders read `fx.uTime` only; `check.mjs` flags TSL `time`, `film()`, a missing `fx.render(t)`.
+- **Agents building assets at the same time: one Blender each, on its own `--port`** (on every command), with its
+  own call log and asset names; `status --port N` before the first `run`, because a script's `reset_scene()` wipes
+  whatever Blender it reaches.
+- Judge a model on Cycles previews your own `run` wrote to `<dir>/screenshots/blender/` (the one exception in
+  **Looking at the picture**; `run` records them), then in the video on `--at` sheets.
+- Parts the scene code places many times (crowns, facade modules, props) go into **one kit GLB** of named,
+  unit-sized parts with pivots at their attach points; a room the camera enters is a **set** with marker empties for
+  its lights and cameras and corner empties on a screen that shows DOM content (blender-mcp.md §8b, threejs-3d.md §5b).
+- Verify the 3D on render.py sheets: `--screenshot --at …` with three to five moments across every 3D move and every
+  FX peak (start, middle, landing, just after). Shaders read `fx.uTime` only; `check.mjs` flags TSL `time`, `film()`, a missing `fx.render(t)`.
 - FX scenes keep an opaque canvas (post effects write alpha) with DOM type above it; mention `?fxq=0.75` in the
   hand-off for recording on a slow machine (shader-fx.md §7–8).
 - Optional: `blender_mcp.mjs mcp-json` prints an `.mcp.json` entry so later sessions get the Blender tools
@@ -979,26 +1001,27 @@ the hand-off — the seam pass over every topic change (**Every topic change get
 on `script.txt`, and the internal-name list over the narration and every on-screen string (**Every line is for a
 first-time listener**; script-writing.md §0b).
 
-What the viewer gets is what `render.py` films, so you look at the video with `render.py --screenshot`: frame by frame,
-the same way the MP4 is made. Read `references/visual-review.md` (the review loop) the first time; the short version:
+What the viewer gets is what `render.py` films, so you look at the video with `render.py --screenshot`, the same way
+the MP4 is made, **at exact moments (`--at`) unless the user asks for ranges**. Read `references/visual-review.md` (the
+review loop) the first time; the short version:
 
 ```bash
-# looking — render.py sheets (open the images whose paths it prints)
-python3 <dir>/render.py <dir> --screenshot --gapframe 120                      # the whole video, a tile every 2 s
-python3 <dir>/render.py <dir> --screenshot --from 12 --to 20 --gapframe 30     # one beat: enter, hold, leave
-python3 <dir>/render.py <dir> --screenshot --from 7.0 --to 8.4 --gapframe 3    # a transition or camera move, frame by frame
+# looking — render.py sheets (open the images whose paths it prints); agents use --at only
+python3 <dir>/render.py <dir> --screenshot --at 12.2,15,19.6                    # one beat: enter, hold, leave
+python3 <dir>/render.py <dir> --screenshot --at 7.0,7.4,7.7,8.0,8.4             # a transition or camera move: start → landing → after
 python3 <dir>/render.py <dir> --screenshot --at 23 --res 1080p                  # one moment at stage size (small type, detail)
 python3 <dir>/render.py <dir> --screenshot --at 23 --crop 1200,600,640,360 --res 4k   # a stage rectangle, twice the pixels
 python3 <dir>/render.py <dir> --screenshot --at 66.3 --via 74.3                 # a seekcheck difference: both ways + the diff
 python3 <dir>/render.py <dir> --screenshot --art dino --viewbox "-200 -130 400 260" --at 0,0.6,1.2   # one js/art module
-python3 <dir>/render.py <clip file> --screenshot --gapframe 60 --out <dir>/screenshots/clips/<key>   # what a user's clip shows
+python3 <dir>/render.py <clip file> --screenshot --at 2,9,15 --out <dir>/screenshots/clips/<key>   # what a user's clip shows
+# ranges (--from A --to B --gapframe N, --gapframe 120 for the whole video) only when the user asks for them
 node <skill>/scripts/stills.mjs <dir> --out media/render-stills --fps 60 --scale 0.4444   # once, when the video places clips
 
 # automatic checks — they measure and draw no picture; each prints the render.py command for the moment it reports
 node <skill>/scripts/check.mjs <dir>                       # static: syntax, cues/#ids, determinism, every file accounted for, font names
 node <skill>/scripts/check_fonts.mjs <dir>                 # real Chromium: every glyph drawn by a catalogue font
 node <skill>/scripts/smoke.mjs <dir>                       # jsdom: runtime errors, visible scene/text per cue
-node <skill>/scripts/errscan.mjs <dir>                     # real Chromium: runtime errors, missing files, network requests, across the timeline
+node <skill>/scripts/errscan.mjs <dir>                     # ONLY when the user asks: real Chromium, runtime errors, missing files, network requests, across the timeline (slow)
 node <skill>/scripts/snapshot.mjs <dir>                    # layout warnings at every cue (overlaps, clipping, clipped glows)
 node <skill>/scripts/snapshot.mjs <dir> --overview --seekcheck   # determinism: every shot again in reverse and in shuffled order must match (pixels)
 node <skill>/scripts/snapshot.mjs <dir> --safezone         # text inside the unsafe margins (9:16: platform UI)
@@ -1008,16 +1031,17 @@ node <skill>/scripts/wave.mjs <dir>                        # the sound as number
 node <skill>/scripts/wave.mjs <dir> --cue <id>             # one take as recorded, in seconds of the take — for a "cut"
 ```
 
-For a fix the user asked for, the gate is `check.mjs` + `errscan.mjs` (+ reading `wave.mjs`, `check_fonts.mjs` when
-relevant), with no sheets. The loop below is for work you do on your own and for moments the user asks you to look at.
+For a fix the user asked for, the gate is `check.mjs` + `smoke.mjs` (+ reading `wave.mjs`, `check_fonts.mjs` when
+relevant), with no sheets. `errscan.mjs` runs only when the user asks for it. The loop below is for work you do on your own and for moments the user asks you to look at.
 
 - **render.py sheets are how you see the video.** Open every sheet and look properly: story, the shot, focus, text,
   acting, composition, and **no frame that would pass as a slide** (boxes, cards, bullets, tables) (visual-review.md
-  §3). Start with the whole video, then each chapter, then every key moment, and check that each happens on screen
-  while it is said (visual-review.md §5).
-- Shoot every transition and camera move at `--gapframe 1–3` to catch one-frame jolts, default-state flashes, and
-  unexplained dim/bright states. Look for stretches where nothing follows the words and fix them, unless a stillness is
-  a deliberate beat. Keep improving and re-shooting the same stretch until a pass finds nothing.
+  §3). Start with the whole video (one `--at` moment per beat), then each chapter, then every key moment, and check
+  that each happens on screen while it is said (visual-review.md §5).
+- Shoot every transition and camera move at three to five `--at` moments (its start, the middle, the landing, just
+  after) to catch jolts, default-state flashes, and unexplained dim/bright states; `snapshot.mjs --seekcheck` covers
+  determinism without pictures. Look for stretches where nothing follows the words and fix them, unless a stillness is
+  a deliberate beat. Keep improving and re-shooting the same moments until a pass finds nothing.
 - Layout warnings and the seekcheck come from snapshot.mjs (§4 of visual-review.md). Each comes with its render.py
   command (`--at`, and `--via` for a seekcheck difference): run it, look, fix the real ones, look again.
 - **No browser yet?** `node <skill>/scripts/setup_browser.mjs --check`, then without `--check`. It
@@ -1070,7 +1094,8 @@ Reply in the user's language with:
   editor; a portrait monitor or a tall browser window works too. For 9:16, remind them that the platform's UI
   covers the margins the layout kept clear.
 - keys: Space play/pause · ←/→ ±0.5 s (Shift ±5 s) · Shift+> / Shift+< speed (0.25–3×, for review only) · R restart at 1× ·
-  C captions · **S copies the time, cue id and line** (paste it above a review note) · D debug bar (mouse scrubbing).
+  C captions · **S copies the time, cue id and line** (paste it above a review note) · A / W copy the render.py command for a ±1 s
+  stretch / for exactly this moment (`--at`) · D debug bar (mouse scrubbing).
   A reload resumes where it was. Captions (on by default; C toggles and is remembered) are Noto Sans KR Bold, one line
   at a time, at the very bottom with a 20px margin.
   If the design has UI along the bottom, keep captions clear of it with `--caption-max`/`--caption-bottom`

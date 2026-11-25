@@ -308,8 +308,8 @@ TX.ripple(g, a, b);  TX.dissolve(g, at, { sweep: 0.8 });
   (a screenshot hash, then the pixels; computed styles explain what changed). Run it on any piece with TypeFX or
   custom effects. It catches accumulated state; on the first real project it also found relative shakes leaving
   the camera a few px off after a seek.
-- `render.py --screenshot --from a --to b --gapframe 3` across every break, swap and landing: one-frame pops (the
-  swap from original to copies, a unit reset at a window edge) show up only there.
+- `render.py --screenshot --at …` on the frames of every break, swap and landing (the frame before, the frame of, the
+  frame after): one-frame pops (the swap from original to copies, a unit reset at a window edge) show up only there.
 - `snapshot.mjs --perf`: JavaScript time per frame. Painting many large copies or blurred units also costs GPU
   time that headless Chromium doesn't measure, so watch the real playback once.
 - `check.mjs` verifies `js/glyphs.js` provenance; `check_fonts.mjs` checks DOM glyphs, outline provenance and

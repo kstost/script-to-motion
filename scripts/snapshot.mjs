@@ -492,7 +492,7 @@ if (opt.seekcheck) {
 
 // (--motion was removed: guessing "static" or "least active" from a pixel-change threshold is a heuristic — rhythm and
 // static stretches are judged by looking at render.py sheets of the whole video, visual-review.md)
-if (opt.motion) console.warn(`--motion was removed — judge rhythm and static stretches on render.py sheets of the whole video: python3 ${q(renderPy)} ${q(dir)} --screenshot --gapframe 120`);
+if (opt.motion) console.warn(`--motion was removed — judge rhythm and static stretches on render.py sheets of the whole video: python3 ${q(renderPy)} ${q(dir)} --screenshot --at T1,T2,…  (one moment per beat)`);
 // (contact sheets, --compare and review.html were removed: snapshot.mjs writes no picture. Look with render.py --screenshot;
 // a before/after is two render.py runs with --out <dir>/screenshots/before and …/after)
 for (const k of ['grid', 'compare', 'keep']) if (opt[k] !== undefined) console.warn(`--${k} was removed — snapshot.mjs writes no images; look with render.py --screenshot (visual-review.md)`);

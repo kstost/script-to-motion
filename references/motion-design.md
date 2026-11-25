@@ -459,7 +459,7 @@ white div from `opacity .6 → 0` in 0.25 s) on a big reveal. Use once or twice,
 - [ ] Opening frame (t=0) is intentional (it's what shows while fullscreen settles), and the last frame
       is a clean, resolved composition.
 - [ ] Every emphasis/dim state has a one-sentence reason; no element flashes its default state before
-      its entrance; no one-frame jumps (render.py sheets at `--gapframe 1–3` across every transition).
+      its entrance; no one-frame jumps (render.py `--at` sheets: three to five moments across every transition).
 - [ ] Data beats carry an on-screen takeaway, not only the numbers (script-writing.md §2).
 - [ ] Every camera move, cut, match cut and impact has a reason in that moment's words or story (§8b, §12); a
       signature transition carries the chapter changes; no effect is there to fill a count.
@@ -519,4 +519,4 @@ not as decoration added at the end:
 
 All of these must stay deterministic and seekable: canvas effects as pure functions of `t`, shaders on
 `fx.uTime` (never TSL `time`), and flashes, shakes and glints as tweens on `tl` (player-api.md §4). Verify each
-on render.py sheets (`--gapframe 1–3`). An impact effect that lands after the word is worse than none.
+on render.py `--at` sheets (the frame before, of and after the hit). An impact effect that lands after the word is worse than none.

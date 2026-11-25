@@ -17,7 +17,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const OWN_TOOL = !!process.argv[1] && real(process.argv[1]).startsWith(real(path.join(here, '..')) + path.sep);
 export const NO_PICTURE = 'script-to-motion: a picture of the video is taken only by render.py — python3 <dir>/render.py <dir> ' +
-  '--screenshot (--from/--to/--gapframe, --at T,…, --res 1080p|4k, --crop X,Y,W,H, --via SEC, --art NAME --viewbox …; a clip or an MP4: ' +
+  '--screenshot (--at T,… — agents look at exact moments; --from/--to/--gapframe only when the user asks — --res 1080p|4k, --crop X,Y,W,H, --via SEC, --art NAME --viewbox …; a clip or an MP4: ' +
   'render.py <video file> --screenshot with --at/--res/--crop), then open the ' +
   'sheet paths it prints. Measure with snapshot.mjs / errscan.mjs; never take or open a picture any other way (SKILL.md).';
 function refusePictures(page) {

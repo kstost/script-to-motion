@@ -127,5 +127,11 @@ def export_glb(path, objects=None, animations=True):
 
 
 def save_blend(path):
+    """Save the editable source. No `.blend1` backup: a backup written in the project's assets3d/ is recorded by the
+    run as a generated file, and a stale record is left when someone deletes it."""
+    import os
+    bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
+    if os.path.exists(path + "1"):
+        os.remove(path + "1")
     return path
