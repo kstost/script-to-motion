@@ -160,6 +160,9 @@ It plays offline from `file://` — no server, no CDN.
 - **The narration (the TTS takes) and every clip with sound are always at 1×.** This holds everywhere: when they are
   generated, in the code you write, when they play for a recording, and in `render.py`.
   - No take or narration file uses a TTS speed, a speed tag (`<fast>`/`<slow>`) or a time-stretch.
+    The one exception is the user's own decision: a cue the user explicitly asked to be faster or slower carries
+    `"speedBy": "user"` with its `"speed"` (e.g. 1.5), and `tts.mjs` asks Fish Audio for that speed (prosody, not a
+    time-stretch). Never set it on your own, never for the whole script, and say it in the hand-off.
   - The project's code never sets a playback rate (`playbackRate`, `defaultPlaybackRate`; `check.mjs` errors on it).
   - A clip with sound needs `rate` 1, and `media.js` refuses anything else.
   - A *silent* clip may run faster or slower through `M.clip(…, { rate })` (references/footage.md).
@@ -1148,7 +1151,8 @@ Reply in the user's language with:
 - "This line sounds wrong" → respell `say` and/or take it again: `tts.mjs <dir> --approved --only <id>` (their report
   is the decision for that line).
 - Pacing → `gapAfter`, `leadIn`, `tail` in `script.json` (never a speed: the voice is never slowed down or sped up — a
-  rushed take gets pauses in `say`, references/fish-audio.md), then `tts.mjs` (cached takes: no API calls),
+  rushed take gets pauses in `say`, references/fish-audio.md; only a cue the user explicitly asks to be faster or
+  slower gets `"speed"` + `"speedBy": "user"`), then `tts.mjs` (cached takes: no API calls),
   `sync.mjs`, then read the sound with `wave.mjs`.
 - Visual changes → `scenes.js` / `style.css` / `index.html`, then verify again.
 - A stretch the user finds flat or ugly ("밋밋해", "아쉬워", "연출이 약해", "디자인이 별로야") → an elevation round on that

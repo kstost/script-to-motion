@@ -146,5 +146,6 @@ Placeholder cues have no take; their `when()` keeps the estimate until they are 
 ## 5. Reporting numbers
 
 When you hand over audio, report **every** factor that changes it: early starts, level changes, re-takes and why. There is
-never a speed factor to report — no TTS speed, no time-stretch, no playback rate on anything with sound. Say what the user should listen to first (the lines with the largest change, numbers and
+never a speed factor to report — no TTS speed, no time-stretch, no playback rate on anything with sound (the one
+exception, a cue the user asked to be faster or slower with `"speedBy": "user"`, is named with its speed). Say what the user should listen to first (the lines with the largest change, numbers and
 names, tags).

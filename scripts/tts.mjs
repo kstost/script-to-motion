@@ -115,8 +115,12 @@ for (const [i, c] of cues.entries()) {
 }
 if (only) for (const id of only) if (!seen.has(id)) die(`--only: unknown cue id ${id}`);
 // the voice is never slowed down or sped up (the user's rule): no speed but 1, for the whole script or for a cue
-const sped = [...((script.speed ?? 1) !== 1 ? [`script ×${script.speed}`] : []), ...cues.filter((c) => c.speed != null && c.speed !== 1).map((c) => `${c.id} ×${c.speed}`)];
+// The one exception: a cue the user explicitly asked to be faster or slower carries "speedBy": "user" with its "speed"
+// (e.g. 1.5) — Fish Audio speaks it at that speed (prosody, not a time-stretch); every other cue stays at 1.
+const userSped = (c) => c.speedBy === 'user' && typeof c.speed === 'number' && c.speed > 0 && c.speed !== 1;
+const sped = [...((script.speed ?? 1) !== 1 ? [`script ×${script.speed}`] : []), ...cues.filter((c) => c.speed != null && c.speed !== 1 && !userSped(c)).map((c) => `${c.id} ×${c.speed}`)];
 if (sped.length) die(`speed must stay 1 (${sped.join(', ')}) — the voice is never slowed down or sped up. A rushed take gets pauses in its "say" (commas, "..." between sentences) or a fresh take`);
+for (const c of cues) if (userSped(c)) console.log(`• ${c.id}: spoken at ×${c.speed} — the user's explicit decision ("speedBy": "user")`);
 // …nor for a phrase: drama-3's <fast>…</fast> / <slow>…</slow> change the speed (tone directions like [hurried] are fine)
 const speedTags = cues.filter((c) => /<\/?\s*(fast|slow)\b[^>]*>/i.test(c.say)).map((c) => c.id);
 if (speedTags.length) die(`<fast>/<slow> tags in "say" (${speedTags.join(', ')}) — the voice is never slowed down or sped up, not even for a phrase. Remove the tags; a tone direction ([hurried], [calm]) or pauses (commas, "...") are fine`);
@@ -231,7 +235,7 @@ function cacheKey(c, v = 2) {
     model: cfg.model,
     voice: cfg.voice,
     say: c.say,
-    speed: 1,   // always 1 (kept in the key so the takes recorded before the rule stay valid)
+    speed: userSped(c) ? c.speed : 1,   // 1 except a user-decided cue (kept in the key so the takes recorded before the rule stay valid)
     temperature: cfg.temperature,
     top_p: cfg.top_p,
     sr: SR,
@@ -252,7 +256,7 @@ async function synthesize(c) {
     latency: 'normal',
     temperature: cfg.temperature,
     top_p: cfg.top_p,
-    prosody: { speed: 1, volume: 0 },
+    prosody: { speed: userSped(c) ? c.speed : 1, volume: 0 },
   };
   for (let attempt = 1; ; attempt++) {
     let res;
