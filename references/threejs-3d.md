@@ -223,7 +223,7 @@ onFrame((t) => {
 - **Cost** is set by the outline resampling (`"step"` in glyphs.json, px between points): at step 4, "심해 10,935m" is
   7.8k triangles flat-sided, 31.5k with a 3-segment bevel. Use step 4–6 for 3D; JS per frame stayed ≤ 0.4 ms.
 - **Readable copy stays DOM** above the canvas (a TX.split subtitle worked unchanged over the WebGL layer).
-- Verify with `snapshot.mjs --seekcheck` (it compares WebGL canvases from screenshots of their box — `toDataURL()`
+- Verify with `snapshot.mjs --times … --seekcheck` on the 3D moments (it compares WebGL canvases from screenshots of their box — `toDataURL()`
   alone returns a blank buffer once the frame is composited) and look at the moves on render.py sheets: shooting the same times
   in two different orders gave byte-identical PNGs here.
 

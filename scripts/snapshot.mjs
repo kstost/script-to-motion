@@ -6,6 +6,10 @@
  *
  *   node snapshot.mjs <projectDir> [what] [options]
  *
+ * Agents run it on the moments they built or changed (--times, --cues). Over the whole video — the default (every cue)
+ * or --overview — it is heavy work and runs ONLY when the user asks for it (SKILL.md, "Heavy work waits for the user's
+ * word").
+ *
  * what (default: t≈0.3, one frame 65% into every cue, the last frame)
  *   --times 3.2,7.6,…     exact times (seconds)
  *   --cues c03,c08        start / middle / end of these cues

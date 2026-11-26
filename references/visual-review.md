@@ -9,8 +9,8 @@ what ends up in the video file. This is the loop that turns "it should look righ
 >   with `render.py --screenshot` and keep improving until a pass finds nothing. Don't hand off what you haven't seen.
 > - **A fix the user asks for:** implement it in code straight away. Don't shoot or measure it
 >   ("실측보다는 코드로 바로 구현한다. 확인은 사용자가 하고 피드백을 줄것이다"). Run the cheap gates (`check.mjs`,
->   `smoke.mjs`; read `wave.mjs` when sound or timing changed, `check_fonts.mjs` when text changed), say what changed at which time and
->   cue id, and hand over (references/collaboration.md). `errscan.mjs` runs only when the user asks for it.
+>   `smoke.mjs`; read `wave.mjs` when sound or timing changed), say what changed at which time and
+>   cue id, and hand over (references/collaboration.md). `errscan.mjs` and `check_fonts.mjs` run only when the user asks for them.
 > - **When the user asks you to look** (or pastes the player's **A** or **W** command), run it and open the sheets.
 >
 > **render.py --screenshot is the only way you look at the picture — absolute** (SKILL.md → Looking at the picture;
@@ -41,7 +41,7 @@ the full paths of the sheets: open those images. Full reference: render.md §3�
 they are for the user's own runs, the A key's pasted command, and when the user asks for one.
 
 ```bash
-python3 <dir>/render.py <dir> --screenshot --at 4,12,20,28,36            # the whole video: one moment per beat
+python3 <dir>/render.py <dir> --screenshot --at 4,12,20,28,36            # one moment per beat (the whole video: only when the user asks)
 python3 <dir>/render.py <dir> --screenshot --at 12.2,15,19.6             # how one beat enters, holds, leaves
 python3 <dir>/render.py <dir> --screenshot --at 7.0,7.4,7.7,8.0,8.4      # a transition: start → middle → landing → after
 python3 <dir>/render.py <dir> --screenshot --at 7.4,8.0 --out <dir>/screenshots/before   # keep a set
@@ -77,15 +77,17 @@ No browser yet? See browser-setup.md (`node <skill>/scripts/setup_browser.mjs`);
 
 ## 2. The review loop
 
-1. **Whole video** — one `--at` list, a moment per beat (each cue's hold). On the sheets the whole piece is one picture: is there variety of framing,
-   scale and colour, or the same layout over and over? Does the colour or the camera escalate with the story? Find
-   the frozen stretches yourself: where the narrator keeps talking but nothing on screen follows the words, fix it;
-   stillness that means something (a line landing, a held beat) stays.
-2. **Beat by beat** — each chapter: every beat's entrance, hold and exit as `--at` moments. Read the tiles against storyboard.md, cue by cue.
+1. **What you built or changed** — a chapter you just built, a stretch you redesigned: one `--at` list, a moment per
+   beat (each cue's hold). On the sheets that stretch is one picture: is there variety of framing, scale and colour,
+   or the same layout over and over? Does the colour or the camera escalate with the story? Find the frozen stretches
+   yourself: where the narrator keeps talking but nothing on screen follows the words, fix it; stillness that means
+   something (a line landing, a held beat) stays. A sweep of the **whole video** this way is heavy work: only when the
+   user asks for it (SKILL.md, **Heavy work waits for the user's word**).
+2. **Beat by beat** — in that stretch: every beat's entrance, hold and exit as `--at` moments. Read the tiles against storyboard.md, cue by cue.
 3. **Key moments** — for every beat the story depends on (an encounter, a reveal, a push-in, the payoff), shoot the
    moments around it (`--at`: just before the words, on them, just after) and check that the moment happens **on screen, while it is being said** (§5).
 4. **Transitions** — every cut, camera move and scale change at three to five `--at` moments (start, middle, the
-   landing, just after; the frames either side of a cut). `snapshot.mjs --seekcheck` covers determinism. Look for one-frame
+   landing, just after; the frames either side of a cut). `snapshot.mjs --times … --seekcheck` on those moments covers determinism. Look for one-frame
    jumps (a changed `transform-origin`), elements flashing their default state before their entrance, two scenes
    muddily overlapping, and dim or highlight states you couldn't explain in a sentence. The user scrubs in
    0.5-second steps and will see all of these.
@@ -134,13 +136,19 @@ No browser yet? See browser-setup.md (`node <skill>/scripts/setup_browser.mjs`);
 These measure and write no picture. Read what they report; every warning ends with a `look:` line, the render.py
 command for those moments: run it and open the sheet.
 
+Run them on the moments you built or changed (`--times`, `--cues`). Over the whole video — no `--times`/`--cues`, or
+`--overview` — they are heavy work (on a long 3D video, many minutes to hours) and run only when the user asks for it
+(SKILL.md, **Heavy work waits for the user's word**).
+
 ```bash
 S=<skill>/scripts
-node $S/snapshot.mjs <dir>                          # layout warnings at every cue (overlaps, clipping, clipped glows)
-node $S/snapshot.mjs <dir> --overview --seekcheck   # determinism: each shot again (reverse, then shuffled order) must match
-node $S/snapshot.mjs <dir> --safezone               # text inside the unsafe margins (9:16: the platform UI)
-node $S/snapshot.mjs <dir> --captions               # layout warnings with the captions on
-node $S/snapshot.mjs <dir> --perf                   # JS cost per frame during playback
+node $S/snapshot.mjs <dir> --times 12.4,31 --seekcheck   # the moments you changed: layout warnings + determinism
+node $S/snapshot.mjs <dir> --cues c05,c06 --seekcheck    # whole cues (start / middle / end)
+node $S/snapshot.mjs <dir> --times … --safezone          # text inside the unsafe margins (9:16: the platform UI)
+node $S/snapshot.mjs <dir> --times … --captions          # layout warnings with the captions on
+node $S/snapshot.mjs <dir> --times … --perf              # JS cost per frame during playback
+# ONLY when the user asks: every cue (no --times/--cues) · --overview --seekcheck (every 2 s, each shot again in
+# reverse and shuffled order)
 ```
 
 Layout warnings, measured by the browser on what is actually visible (clipping and masks taken into account):

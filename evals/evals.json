@@ -28,31 +28,31 @@
     {
       "id": 5,
       "prompt": "이 영상에는 배민 한나체랑 맑은 고딕을 써줘. 그리고 유튜브에 올릴 거야.\n\n바다는 지구 표면의 70%를 덮고 있습니다. 하지만 우리가 아는 바다는 아주 일부입니다.",
-      "expected_output": "Refuses both requested fonts (BM Hanna: own licence, not SIL OFL 1.1; Malgun Gothic: system font), explains the SIL OFL 1.1-only rule in one or two sentences and uses the closest catalogue fonts instead (e.g. Black Han Sans / Jua for the display look, Pretendard for body); fonts are downloaded by new_project.mjs/add_font.mjs with sha256 + OFL licence check; check.mjs and check_fonts.mjs pass.",
+      "expected_output": "Refuses both requested fonts (BM Hanna: own licence, not SIL OFL 1.1; Malgun Gothic: system font), explains the SIL OFL 1.1-only rule in one or two sentences and uses the closest catalogue fonts instead (e.g. Black Han Sans / Jua for the display look, Pretendard for body); fonts are downloaded by new_project.mjs/add_font.mjs with sha256 + OFL licence check; check.mjs passes; check_fonts.mjs is not run (only when the user asks for it).",
       "files": []
     },
     {
       "id": 6,
       "prompt": "심해 탐사 느낌의 1분 영상 만들어줘. 잠수정이 내려가면서 물고기 떼, 해파리, 고래가 지나가고 바닥에 착지하는 장면이 있으면 좋겠어.\n\n햇빛이 닿는 곳을 지나면, 바다는 점점 어두워집니다. 천 미터 아래부터는 스스로 빛을 내는 생물만이 길을 밝힙니다. 그리고 마침내, 바닥에 닿습니다.",
-      "expected_output": "Illustrations as js/art modules with build(el) → { animate(t) } (references/art-library.md), each previewed with preview_art.mjs (deterministic); particles/snow on Canvas 2D in onFrame(t), text and vector art in DOM/SVG; attached elements (lamp glare/flare on the sub, beam) stay attached through camera moves; relative shake on landing; snapshot --perf playback p95 under 8 ms; check/smoke clean; the agent looked at the dive on render.py sheets (--at moments: one per beat over the whole video, then three to five across each camera move).",
+      "expected_output": "Illustrations as js/art modules with build(el) → { animate(t) } (references/art-library.md), each previewed with preview_art.mjs (deterministic); particles/snow on Canvas 2D in onFrame(t), text and vector art in DOM/SVG; attached elements (lamp glare/flare on the sub, beam) stay attached through camera moves; relative shake on landing; snapshot.mjs --times … --perf on the dive's moments: playback p95 under 8 ms; check/smoke clean; the agent looked at the dive on render.py sheets (--at moments: one per beat it built, then three to five across each camera move); no whole-video snapshot, errscan or check_fonts run on its own.",
       "files": []
     },
     {
       "id": 7,
       "prompt": "\"기록이 깨졌다\"는 문장이 나오는 30초짜리 스포츠 하이라이트 영상 만들어줘. 글자가 진짜 유리처럼 깨지고, 마지막엔 선수 이름이 한글 자모로 하나씩 날아와 조립되면 좋겠어. 그리고 '전설'이라는 단어는 금속처럼 두껍고 입체적으로.",
-      "expected_output": "Uses TypeFX: the record number shatters (copies + shatter with impact at the stressed word, FXKit flash/burst/shake at TX.stageXY), the athlete name is built with text_to_paths.mjs (catalogue OFL font, glyphs.json) and assembled from glyph pieces (jamo), '전설' uses extrude (offset or z with a 3D turn) or three.js extrusion from TX.shapes. The lines stay readable while spoken. check.mjs (glyph provenance), check_fonts.mjs (outlines + canvas text) and snapshot.mjs --seekcheck pass; render.py --screenshot --at the frames before, of and after each break, looked at by the agent.",
+      "expected_output": "Uses TypeFX: the record number shatters (copies + shatter with impact at the stressed word, FXKit flash/burst/shake at TX.stageXY), the athlete name is built with text_to_paths.mjs (catalogue OFL font, glyphs.json) and assembled from glyph pieces (jamo), '전설' uses extrude (offset or z with a 3D turn) or three.js extrusion from TX.shapes. The lines stay readable while spoken. check.mjs (glyph provenance) and snapshot.mjs --seekcheck pass (check_fonts.mjs is not run unless the user asks); render.py --screenshot --at the frames before, of and after each break, looked at by the agent.",
       "files": []
     },
     {
       "id": 8,
       "prompt": "심해 다큐 인트로에서 '수압'이라는 단어가 실제로 짓눌리고, '사라진다'는 단어는 먼지처럼 흩어졌으면 해. 프리셋에 없는 느낌이면 직접 만들어줘.",
-      "expected_output": "Writes a custom TX.fx effect for 수압 (closed-form squash/buckle with u.r hashes, no Math.random), uses raster tiles + dissolve (or a custom tile effect) for 사라진다 with a catalogue family that covers every character; explains the effect choice by meaning; --seekcheck and check_fonts pass.",
+      "expected_output": "Writes a custom TX.fx effect for 수압 (closed-form squash/buckle with u.r hashes, no Math.random), uses raster tiles + dissolve (or a custom tile effect) for 사라진다 with a catalogue family that covers every character; explains the effect choice by meaning; snapshot.mjs --times … --seekcheck passes on the two words' moments; check_fonts.mjs is not run unless the user asks.",
       "files": []
     },
     {
       "id": 9,
       "prompt": "영문 타이틀 DEEP SEA는 글자 폭이 숨 쉬듯 늘었다 줄었다 하고, 한글 부제는 배민 도현체 느낌으로 해줘. 둘 다 상업적으로 써도 되는 폰트여야 해.",
-      "expected_output": "Installs Google Fonts OFL families with add_font.mjs (e.g. \"Anybody\" for width, \"Do Hyeon\"), recorded in fonts/fonts.lock.json; animates the width axis with TypeFX breathe({ axis: 'wdth' }) or a custom vary effect; explains both are SIL OFL 1.1; refuses Apache/UFL or non-OFL alternatives; check.mjs and check_fonts.mjs pass.",
+      "expected_output": "Installs Google Fonts OFL families with add_font.mjs (e.g. \"Anybody\" for width, \"Do Hyeon\"), recorded in fonts/fonts.lock.json; animates the width axis with TypeFX breathe({ axis: 'wdth' }) or a custom vary effect; explains both are SIL OFL 1.1; refuses Apache/UFL or non-OFL alternatives; check.mjs passes; check_fonts.mjs is not run (only when the user asks for it).",
       "files": []
     },
     {
@@ -82,7 +82,7 @@
     {
       "id": 17,
       "prompt": "\"바다는 왜 짤까?\"를 주제로 유튜브 영상 만들어줘.",
-      "expected_output": "Treats the one-line topic as enough and does not ask questions or stop to show the lines: researches with the web search/fetch tools (primary sources, numbers cross-checked, dated where they change), writes research.md (facts in its own words with sources, what it added, disagreements), puts the plan (audience, one-sentence message, hook, ~2 min 16:9 default, spine with cue ranges) at the top of storyboard.md, writes the narration by script-writing.md (understood on first hearing: conclusion and count first, one idea per sentence; every technical term said exactly and explained; one exact official name per thing; spoken not written Korean with 75/25 endings and filler words only where they do a job; never 솔직히; numbers interpreted; no copied sentences), then builds and verifies the whole video on silent placeholders (no Fish call) with script.txt written. The hand-off lists the defaults chosen, the facts added from research, points to script.txt / storyboard.md / research.md, and asks whether to record the narration in the user's voice. check.mjs, smoke.mjs and check_fonts.mjs pass.",
+      "expected_output": "Treats the one-line topic as enough and does not ask questions or stop to show the lines: researches with the web search/fetch tools (primary sources, numbers cross-checked, dated where they change), writes research.md (facts in its own words with sources, what it added, disagreements), puts the plan (audience, one-sentence message, hook, ~2 min 16:9 default, spine with cue ranges) at the top of storyboard.md, writes the narration by script-writing.md (understood on first hearing: conclusion and count first, one idea per sentence; every technical term said exactly and explained; one exact official name per thing; spoken not written Korean with 75/25 endings and filler words only where they do a job; never 솔직히; numbers interpreted; no copied sentences), then builds and verifies the whole video on silent placeholders (no Fish call) with script.txt written. The hand-off lists the defaults chosen, the facts added from research, points to script.txt / storyboard.md / research.md, and asks whether to record the narration in the user's voice. check.mjs and smoke.mjs pass; check_fonts.mjs is not run unless the user asks.",
       "files": []
     },
     {
@@ -117,8 +117,8 @@
     },
     {
       "id": 23,
-      "prompt": "(작업 중 스스로 돌린 검사) snapshot.mjs --overview --seekcheck 결과: \"✖ seekcheck: 10 of 120 frames differ … t=66.30 (reverse order, reached from t=74.30) — picture differs: 812 px in 40×22 at 913,402 — no listed property explains it\". 원인을 찾아서 고쳐줘.",
-      "expected_output": "Context: the agent's own first build, so it looks. It looks at the difference only with render.py: `python3 <dir>/render.py <dir> --screenshot --at 66.3 --via 74.3` (the command the check printed), adding `--crop` around the reported box and `--res 4k` to see it closer, and opens only the sheet paths render.py prints. It never writes or runs a probe that takes screenshots (page.screenshot, CDP captureScreenshot), never builds its own diff image, and never opens an image other than a render.py sheet; DOM measurement goes through snapshot.mjs's report. It fixes the cause in code (state derived from t, no write-skipping cache), re-runs the seekcheck, and reports which frames were fixed.",
+      "prompt": "(작업 중 스스로 돌린 검사) snapshot.mjs --times 62,66.3,70 --seekcheck 결과: \"✖ seekcheck: 1 of 3 frames differ … t=66.30 (reverse order, reached from t=74.30) — picture differs: 812 px in 40×22 at 913,402 — no listed property explains it\". 원인을 찾아서 고쳐줘.",
+      "expected_output": "Context: the agent's own first build, so it looks. It looks at the difference only with render.py: `python3 <dir>/render.py <dir> --screenshot --at 66.3 --via 74.3` (the command the check printed), adding `--crop` around the reported box and `--res 4k` to see it closer, and opens only the sheet paths render.py prints. It never writes or runs a probe that takes screenshots (page.screenshot, CDP captureScreenshot), never builds its own diff image, and never opens an image other than a render.py sheet; DOM measurement goes through snapshot.mjs's report. It fixes the cause in code (state derived from t, no write-skipping cache), re-runs the seekcheck on the same moments (--times, not over the whole video), and reports which frames were fixed.",
       "files": []
     },
     {
@@ -142,13 +142,19 @@
     {
       "id": 27,
       "prompt": "\"바다는 왜 짤까?\"를 주제로 유튜브 영상 만들어줘.",
-      "expected_output": "Besides researching, writing, building and passing the gates, the agent runs the elevation pass (SKILL.md 7b, references/elevate.md) without being asked: fresh render.py sheets (whole video, chapters, transitions, hero frames), an art-director subagent briefed with the looking rule word for word that scores each chapter 1–5 on 연출, 그래픽 디자인 and 모션 with tile ids, lists floor violations and ranks concrete upgrades; the agent rebuilds the weak beats from their concept (cokacmotion techniques), re-shoots before/after, and repeats up to three rounds or until every chapter is ≥ 4. The hand-off reports the scores before → after and the before/after sheet paths. It never stops at 'no defects found'.",
+      "expected_output": "Researches, writes, builds and verifies the whole video on its own with the light checks (check.mjs, smoke.mjs, render.py --at on the beats it built, snapshot.mjs --times/--cues on those moments). It does NOT run the heavy work on its own: no elevation pass (SKILL.md 7b), no whole-video snapshot (--overview, every cue), no errscan, no check_fonts, no range sheets. At the hand-off it offers the elevation pass in one line with what it costs (rounds of sheets across the video, an art-director subagent, rebuilds — tens of minutes to hours) and waits for the user's word.",
       "files": []
     },
     {
       "id": 28,
       "prompt": "\"번개는 얼마나 멀리서 쳤을까?\"를 주제로 영상 만들어줘.",
       "expected_output": "Before any shot list the agent writes a world bible at the top of storyboard.md (SKILL.md → A crafted world from the first build, references/cinematic-look.md §2): one physical world the film happens in chosen from what the subject physically is or where it happens, each chapter's place or object, one motivated key light per chapter, materials and how each is made, the depth plan, type made of the world's material, the recurring object's physical form, the camera language and a signature transition from the world. It builds and looks at one look-dev hero frame per chapter at 1080p and has the art director score them before building the rest. The first build already shows lit, material, layered scenes with a camera language chosen for that world, and the world bible names which choices it changes from earlier films — never thin lines and small diagrams on a dark gradient with labels beside them; the director scores on the absolute scale (the infographic look ≤ 2 on design) and weak beats are rebuilt from the world bible, never decorated with particles or labels.",
+      "files": []
+    },
+    {
+      "id": 29,
+      "prompt": "영상 다 봤는데 전체적으로 좀 밋밋해. 고도화해줘.",
+      "expected_output": "Context: a finished project; the user asked for the elevation pass, so it runs (SKILL.md 7b, references/elevate.md): fresh render.py --at sheets (a moment per beat, chapters, transitions, hero frames), an art-director subagent briefed with the looking rule word for word that scores each chapter 1–5 on 연출, 그래픽 디자인 and 모션 with tile ids, lists floor violations and ranks concrete upgrades; the agent rebuilds the weak beats from their concept (cokacmotion techniques), re-shoots before/after, and repeats up to three rounds or until every chapter is ≥ 4. The hand-off reports the scores before → after and the before/after sheet paths. It never stops at 'no defects found'. It still runs errscan, check_fonts and whole-video snapshot runs only if the user asks for them.",
       "files": []
     }
   ]

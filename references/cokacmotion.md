@@ -139,7 +139,8 @@ technique listed at hundreds of ms or more per frame must be made lighter before
 - use fewer elements.
 
 **Determinism** is checked as for any project code: `check.mjs` (no `Math.random`, `Date`, `performance.now`, timers in
-`js/*.js`) and `snapshot.mjs --overview --seekcheck`. `check.mjs` also fails on demo code pasted without porting
+`js/*.js`) and `snapshot.mjs --times … --seekcheck` on the moments the technique plays (over the whole video only
+when the user asks for it). `check.mjs` also fails on demo code pasted without porting
 (`defineDemo`, `_lib/stage.js`, `node_modules/`, `@fontsource`).
 
 ## 5. What carries over from the code

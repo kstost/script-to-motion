@@ -4,7 +4,8 @@
 /* Fonts — ONLY SIL OFL 1.1 catalogue fonts, downloaded from their official sources by new_project.mjs /
    add_font.mjs (sha256-verified) and kept unmodified with their licence files in fonts/. Never name a system or remote font anywhere (system-ui, Menlo, SF Mono, Arial, Malgun Gothic…):
    they differ per machine, so the recording won't match what was verified, and some carry
-   licences that don't allow use in a published video. Check with scripts/check_fonts.mjs. */
+   licences that don't allow use in a published video. check.mjs checks the font stacks (scripts/check_fonts.mjs,
+   glyph by glyph, runs only when the user asks for it: it is slow). */
 @font-face {
   font-family: 'Pretendard';           /* © Kil Hyung-jin · OFL 1.1 · fonts/Pretendard-LICENSE.txt */
   src: url('../fonts/PretendardVariable.woff2') format('woff2');

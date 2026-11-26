@@ -453,9 +453,10 @@ white div from `opacity .6 → 0` in 0.25 s) on a big reveal. Use once or twice,
 - [ ] Transitions overlap; no stretch is frozen for lack of a plan while the narrator talks (a held beat with a
       reason is fine).
 - [ ] `check.mjs` passes; `smoke.mjs` shows the expected scene and text for every cue and no scene-less gaps.
-- [ ] `check_fonts.mjs` passes: every glyph on screen (captions included) comes from an SIL OFL 1.1 catalogue font installed in `fonts/` with its licence file.
-- [ ] You looked at render.py sheets (the whole video, each chapter, every key moment) and re-shot what you fixed;
-      snapshot.mjs reports no unintended layout warnings.
+- [ ] Every font on screen (captions included) is an SIL OFL 1.1 catalogue font installed in `fonts/` with its licence file — `check.mjs` checks the families, stacks and licences (`check_fonts.mjs`, glyph by glyph, only when the user asks for it).
+- [ ] You looked at render.py sheets (each chapter you built or changed, every key moment in it) and re-shot what
+      you fixed; snapshot.mjs on those moments (`--times`/`--cues`) reports no unintended layout warnings. (A sweep
+      or a snapshot run over the whole video only when the user asks for it.)
 - [ ] Opening frame (t=0) is intentional (it's what shows while fullscreen settles), and the last frame
       is a clean, resolved composition.
 - [ ] Every emphasis/dim state has a one-sentence reason; no element flashes its default state before
@@ -465,8 +466,9 @@ white div from `opacity .6 → 0` in 0.25 s) on a big reveal. Use once or twice,
       signature transition carries the chapter changes; no effect is there to fill a count.
 - [ ] The hero lines have typography that does something meaningful (type-fx.md): each one's treatment
       says what the line says, stays readable while spoken, and leaves a clean frame behind.
-- [ ] `snapshot.mjs --seekcheck` passes: every frame looks the same when reached again (no accumulated state).
-- [ ] The elevation pass ran (references/elevate.md): an art director scored every chapter on 연출, 그래픽 디자인 and
+- [ ] `snapshot.mjs --times … --seekcheck` passes on the moments you built or changed: every frame looks the same when
+      reached again (no accumulated state). Over the whole video only when the user asks for it.
+- [ ] If the user asked for the elevation pass (references/elevate.md — heavy work, never on your own): an art director scored every chapter on 연출, 그래픽 디자인 and
       모션; every chapter reached 4 on all three (or what is left is in the hand-off), with before/after sheets.
 
 ## 12. Creative craft — what makes it motion *design*

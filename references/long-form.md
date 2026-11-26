@@ -67,7 +67,7 @@ window.SEG.pv = (ctx, K, TX, H, win) => {
 
 The integrator calls every builder inside `try { … } catch (err) { console.error(`[${seg}] segment failed`, err); }`, so
 one broken chapter doesn't take the whole video down. The `console.error` it leaves is reported by `smoke.mjs` (the
-routine gate) and `snapshot.mjs`, and by `errscan.mjs` when the user asks for it. `check.mjs` reads `js/seg/*.js` like
+routine gate) and `snapshot.mjs` on the moments you run it on, and by `errscan.mjs` when the user asks for it. `check.mjs` reads `js/seg/*.js` like
 `scenes.js` (syntax, determinism, cue ids, #ids).
 
 ## 4. Chapter windows

@@ -131,8 +131,9 @@ range.
 
 ## 4. Sheets are how the agent looks
 - **Work you do on your own** (the first build, an improvement you decide on, a redesign): make sheets yourself and look
-  at them, with `--at` moments only unless the user asks for a range. Use the whole video (a moment per beat), then each
-  chapter, then the key moments and transitions (references/visual-review.md),
+  at them, with `--at` moments only unless the user asks for a range. Look at what you built or changed: a moment per
+  beat of that stretch, then its key moments and transitions (references/visual-review.md); a sweep of the whole video
+  is heavy work, only when the user asks for it,
   and keep improving until a pass finds nothing. It is the one way you look at the picture — absolute: no screenshot code
   of your own, no ffmpeg frame grabs, no image another tool left. A clip the user gave you is looked at the same way:
   `render.py <clip> --screenshot --out <dir>/screenshots/clips/<key>`.

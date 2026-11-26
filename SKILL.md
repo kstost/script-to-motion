@@ -123,12 +123,23 @@ It plays offline from `file://` — no server, no CDN.
 - **Report numbers completely** — every factor that changed a result, everything that is not done.
 - **A fix the user asks for: implement it, don't measure it.** Change the code and run the cheap gates (`check.mjs`
   and `smoke.mjs` — the page booted in jsdom: runtime errors and `console.error`, such as a chapter builder failing
-  inside its try/catch; read `wave.mjs` for dead air when sound or timing changed, `check_fonts.mjs` when text changed). Don't shoot or measure the result. Say
+  inside its try/catch; read `wave.mjs` for dead air when sound or timing changed). Don't shoot or measure the result. Say
   what changed at which time and cue id. Notes arrive as `0:55.12 / 9:13.99 [op05] 대사…` (the player's S key).
-- **`errscan.mjs` runs only when the user asks for it.** It seeks the whole timeline in a real browser and renders every
-  stop, which takes many minutes on a 3D/post-processed video. It is never a routine gate: not after a fix, not at a
-  hand-off, not in a subagent's brief. The routine runtime check is `smoke.mjs` (and the console errors
-  `snapshot.mjs` reports when you run it).
+- **Heavy work waits for the user's word.** Whatever runs across the whole video, or in rounds, runs only when the user
+  asks for it: never as a routine gate, never after a fix, never at the end of a job or at the hand-off, never in a
+  subagent's brief, never "once, to be safe". On a long 3D video each of these takes many minutes to hours:
+  - `errscan.mjs` — seeks the whole timeline in a real browser and renders every stop;
+  - `check_fonts.mjs` — asks which font drew every glyph across the whole video (it ran for hours on a 30-minute 3D
+    video without finishing);
+  - `snapshot.mjs` over the whole video — without `--times`/`--cues` (a frame in every cue), `--overview`, and any
+    `--seekcheck`, `--captions`, `--safezone` or `--perf` run over all of them;
+  - render.py range sheets (`--from/--to/--gapframe`) and a sweep of the whole video (one `--at` moment per beat);
+  - the elevation pass (step 7b: rounds of sheets across the whole video, an art director subagent and rebuilds).
+
+  What runs on its own is light: `check.mjs` (also the routine font check: installed families, licences, hashes, font
+  stacks, canvas text without `ctx.font`), `smoke.mjs` (the routine runtime check), `wave.mjs`, `render.py --screenshot
+  --at` on the moments you are working on, and `snapshot.mjs` limited to them (`--times T1,T2 [--seekcheck]` or
+  `--cues id,…`). When a heavy check would help, say so in one line with what it costs, and wait for the go-ahead.
 - **Work you do on your own: look at it with `render.py --screenshot`, and improve it until it is right.** This covers
   the first build, anything you decide to improve, and a redesign you carry out.
   - The command is `python3 <dir>/render.py <dir> --screenshot --at T1,T2,…`: a few exact moments. It films those
@@ -150,10 +161,11 @@ It plays offline from `file://` — no server, no CDN.
 - **A crafted world from the first build** (absolute, below): a lit, material, deep world with a moving camera — never
   the infographic look of thin lines and small diagrams on a dark stage. Each technique is drawn from the user's
   technique library (cokacmotion) — step 5.
-- **Finish everything; only the recording waits.** From a script, a topic or a planning doc, research, plan, write,
-  build, verify **and elevate** the whole video on your own (step 7b: an art director scores direction, graphic design
-  and motion on render.py sheets, and you rebuild until it is designed, not just defect-free). Don't stop to ask, and
-  don't wait for the lines to be approved. The one
+- **Finish everything; only the recording and the heavy work wait.** From a script, a topic or a planning doc,
+  research, plan, write, build and verify the whole video on your own, with the light checks. Don't stop to ask, and
+  don't wait for the lines to be approved. The heavy work (above) — the whole-video checks and the elevation pass
+  (step 7b: an art director scores direction, graphic design and motion, and you rebuild) — waits for the user's word:
+  offer it at the hand-off. The one
   thing you never do on your own is record the user's voice, because it is their voice and their credits. The finished
   video plays with silent placeholder narration and captions. The user reviews it and decides whether to record; then
   run `tts.mjs --approved` (step 4).
@@ -283,7 +295,7 @@ changes nothing a viewer can see, so the look has to be right from the start.
 
 **The order of work:** the **world bible** at the top of `storyboard.md` (step 5) → **look development**: one hero frame
 per chapter built to the bar and passed by the art director at 1080p → the whole build (long films: one builder per
-chapter with **join contracts**) → the elevation pass against the same absolute bar (step 7b).
+chapter with **join contracts**) → the elevation pass against the same absolute bar (step 7b, when the user asks for it).
 
 **Test every frame twice:** take the motion away — it must not read as a slide (**No slides, no boxes**); shrink it to
 850 px next to the obvious, literal version of the same line — background, hero size and composition must all be
@@ -633,18 +645,19 @@ recommends; it is not a whitelist. Pick what the piece needs.
     outlines (`text_to_paths.mjs`).
   - The generic family at the end of a stack is only the last resort; if it ever draws a glyph, that is a failure.
   `check.mjs` errors on generic-only stacks and on stacks that start with a generic family (a canvas draws with the
-  first family), and warns on canvas text with no `ctx.font`; `check_fonts.mjs` checks every
-  DOM glyph and every canvas text, character by character; `render.py` repeats the DOM and canvas check while it renders.
+  first family), and warns on canvas text with no `ctx.font`; `check_fonts.mjs` (only when the user asks for it) checks
+  every DOM glyph and every canvas text, character by character; `render.py` repeats the DOM and canvas check while it
+  renders.
 - **Fonts outside both sources** (an OFL font published only on a foundry's own site or repository) need a
   catalogue entry — a deliberate change to the skill that needs the user's approval: (1) read the licence file
   itself and confirm the SIL OFL 1.1 text; (2) take the files from the official source pinned to an immutable URL
   (commit SHA, release asset, npm tarball); (3) add the entry to `catalog.json` (role, tones, stack, token,
   `license: "SIL OFL 1.1"`, source, version, Hangul coverage, and `dest`/`sha256`/`bytes`/`fetch` for every file
-  and the licence); (4) never put the font files in the skill; prove it with `add_font.mjs` and `check_fonts.mjs`
-  on a test project.
+  and the licence); (4) never put the font files in the skill; prove it with `add_font.mjs` and `check.mjs` on a test
+  project (and `check_fonts.mjs` if the user asks for it).
 - **Prove it.** `check.mjs` rejects uninstalled families, modified files (hash), non-OFL or missing licence
   files, stray font files (recognised by content, not only by extension), `local()` and `data:` fonts, and stray font
-  names. `check_fonts.mjs` asks Chromium which font file drew every
+  names. `check_fonts.mjs` — run only when the user asks for it — asks Chromium which font file drew every
   visible glyph across the video (every 0.5 s and at each cue, elements created later and `::before`/`::after` text
   included; captions on) and fails on any system font or on any web font whose source isn't an installed file; it also
   checks that glyph outlines
@@ -1022,30 +1035,36 @@ node <skill>/scripts/stills.mjs <dir> --out media/render-stills --fps 60 --scale
 
 # automatic checks — they measure and draw no picture; each prints the render.py command for the moment it reports
 node <skill>/scripts/check.mjs <dir>                       # static: syntax, cues/#ids, determinism, every file accounted for, font names
-node <skill>/scripts/check_fonts.mjs <dir>                 # real Chromium: every glyph drawn by a catalogue font
+node <skill>/scripts/check_fonts.mjs <dir>                 # ONLY when the user asks: real Chromium, every glyph drawn by a catalogue font (slow: hours on a long 3D video)
 node <skill>/scripts/smoke.mjs <dir>                       # jsdom: runtime errors, visible scene/text per cue
 node <skill>/scripts/errscan.mjs <dir>                     # ONLY when the user asks: real Chromium, runtime errors, missing files, network requests, across the timeline (slow)
-node <skill>/scripts/snapshot.mjs <dir>                    # layout warnings at every cue (overlaps, clipping, clipped glows)
-node <skill>/scripts/snapshot.mjs <dir> --overview --seekcheck   # determinism: every shot again in reverse and in shuffled order must match (pixels)
-node <skill>/scripts/snapshot.mjs <dir> --safezone         # text inside the unsafe margins (9:16: platform UI)
-node <skill>/scripts/snapshot.mjs <dir> --perf             # JS per frame during playback (p95 well under 8 ms)
+node <skill>/scripts/snapshot.mjs <dir> --times 12.4,31 --seekcheck   # the routine use: the moments you changed — layout warnings + determinism
+node <skill>/scripts/snapshot.mjs <dir> --cues c05,c06     # the same for whole cues (start / middle / end)
+node <skill>/scripts/snapshot.mjs <dir>                    # ONLY when the user asks: layout warnings at every cue (slow on a long video)
+node <skill>/scripts/snapshot.mjs <dir> --overview --seekcheck   # ONLY when the user asks: every 2 s, each shot again in reverse and shuffled order (very slow)
+node <skill>/scripts/snapshot.mjs <dir> --safezone         # text inside the unsafe margins (9:16: platform UI) — with --times; every cue only when asked
+node <skill>/scripts/snapshot.mjs <dir> --perf             # JS per frame during playback (p95 well under 8 ms) — with --times; every cue only when asked
 node <skill>/scripts/preview_art.mjs <dir> ART.sub --viewbox "…"  # one illustration module: determinism + errors (look: --art)
 node <skill>/scripts/wave.mjs <dir>                        # the sound as numbers (level per 50 ms, cues/clips marked) — you judge dead air
 node <skill>/scripts/wave.mjs <dir> --cue <id>             # one take as recorded, in seconds of the take — for a "cut"
 ```
 
-For a fix the user asked for, the gate is `check.mjs` + `smoke.mjs` (+ reading `wave.mjs`, `check_fonts.mjs` when
-relevant), with no sheets. `errscan.mjs` runs only when the user asks for it. The loop below is for work you do on your own and for moments the user asks you to look at.
+For a fix the user asked for, the gate is `check.mjs` + `smoke.mjs` (+ reading `wave.mjs` when relevant), with no
+sheets. The heavy work — `errscan.mjs`, `check_fonts.mjs`, `snapshot.mjs` over the whole video, range sheets, a sweep
+of the whole video, the elevation pass — runs only when the user asks for it. The loop below is for work you do on your
+own and for moments the user asks you to look at.
 
 - **render.py sheets are how you see the video.** Open every sheet and look properly: story, the shot, focus, text,
   acting, composition, and **no frame that would pass as a slide** (boxes, cards, bullets, tables) (visual-review.md
-  §3). Start with the whole video (one `--at` moment per beat), then each chapter, then every key moment, and check
-  that each happens on screen while it is said (visual-review.md §5).
+  §3). Look at what you built or changed: each beat's entrance, hold and exit and every key moment in it, and check
+  that each happens on screen while it is said (visual-review.md §5). A sweep of the whole video (one moment per beat)
+  only when the user asks for it.
 - Shoot every transition and camera move at three to five `--at` moments (its start, the middle, the landing, just
-  after) to catch jolts, default-state flashes, and unexplained dim/bright states; `snapshot.mjs --seekcheck` covers
-  determinism without pictures. Look for stretches where nothing follows the words and fix them, unless a stillness is
+  after) to catch jolts, default-state flashes, and unexplained dim/bright states; `snapshot.mjs --times … --seekcheck`
+  on those moments covers determinism without pictures. Look for stretches where nothing follows the words and fix them, unless a stillness is
   a deliberate beat. Keep improving and re-shooting the same moments until a pass finds nothing.
-- Layout warnings and the seekcheck come from snapshot.mjs (§4 of visual-review.md). Each comes with its render.py
+- Layout warnings and the seekcheck come from snapshot.mjs run on the moments you changed (`--times`/`--cues`; §4 of
+  visual-review.md). Each comes with its render.py
   command (`--at`, and `--via` for a seekcheck difference): run it, look, fix the real ones, look again.
 - **No browser yet?** `node <skill>/scripts/setup_browser.mjs --check`, then without `--check`. It
   finds or downloads a headless Chromium and, on Linux, fetches missing libraries into
@@ -1056,13 +1075,15 @@ relevant), with no sheets. `errscan.mjs` runs only when the user asks for it. Th
 - Headless Chromium can't judge smoothness (usually no GPU), audio by ear, or Safari — say so when you
   hand off. Finish with the checklist in motion-design.md §11.
 
-### 7b. Elevate — the aesthetic pass (고도화, always)
+### 7b. Elevate — the aesthetic pass (고도화, when the user asks)
 
 **A video that passes every check can still disappoint.** The user's words about such videos: "연출에 대한 아쉬움, 더
 섬세한 그래픽 디자인 모션의 표현 등등 전체적으로 미적인 부분에서 큰 아쉬움들이 있어." Step 7 finds what is *wrong*;
 this step makes it *good*. The director scores against the **absolute bar** of **A crafted world from the first build**
-(a reel-worthy still; the infographic look scores 2 at best) — never against the previous round. Read
-`references/elevate.md` and run it after the first complete build, without asking:
+(a reel-worthy still; the infographic look scores 2 at best) — never against the previous round. It is heavy work
+(each round: sheets across the whole video, an art director subagent, rebuilds — tens of minutes to hours on a long 3D
+video), so it waits for the user's word: at the hand-off, offer it in one line with what it costs, and run it when the
+user says so ("고도화해", or a note that a stretch is flat). Then read `references/elevate.md` and:
 1. Shoot fresh sheets of the whole video, every chapter, every transition and the hero frames.
 2. An **art director** — a separate subagent with no stake in the code, briefed with "Looking at the picture" word for
    word — scores every chapter 1–5 on **연출** (shots, camera with a reason, staging and reveals, rhythm, joins),
@@ -1103,15 +1124,18 @@ Reply in the user's language with:
   at a time, at the very bottom with a 20px margin.
   If the design has UI along the bottom, keep captions clear of it with `--caption-max`/`--caption-bottom`
   on `#stage` (player-api.md §6) and check them on render.py sheets (captions are on there) and with
-  `snapshot.mjs --captions` (layout warnings).
+  `snapshot.mjs --captions --times …` at the moments with UI along the bottom (layout warnings).
 - the defaults you chose, the length, and anything unresolved (placeholder audio, takes the user reported).
-- the elevation (step 7b): rounds, the director's scores before → after on 연출 · 디자인 · 모션, the most visible
-  changes with their before/after sheet paths, and what the director still wanted that was not done.
+- the elevation (step 7b), if the user asked for it: rounds, the director's scores before → after on 연출 · 디자인 ·
+  모션, the most visible changes with their before/after sheet paths, and what the director still wanted that was not
+  done. If not, one line offering it and the other heavy checks (whole-video snapshot, errscan, check_fonts), with what
+  they cost.
 - what to read: `script.txt` (the script as plain text) and `storyboard.md` (the plan). When you researched, also point
   to `research.md` (sources) and list the facts you added beyond what the user gave you.
 - originality: all visuals, illustrations, effects and copy were made for this video; list any user-provided
   assets (provenance.json) and the cokacmotion techniques re-implemented (demo id and technique).
-- fonts: which catalogue fonts are used and their licences (all SIL OFL 1.1), confirmed by `check_fonts.mjs`.
+- fonts: which catalogue fonts are used and their licences (all SIL OFL 1.1), confirmed by `check.mjs` (and by
+  `check_fonts.mjs` only if the user asked for it).
   If the project folder itself is shared, the licence files in `fonts/` must stay with it.
 - how you verified it (render.py sheets you looked at) and what you could not check (smoothness, audio sync by ear,
   Safari), plus the paths of the latest render.py sheets so the user can see the same frames.

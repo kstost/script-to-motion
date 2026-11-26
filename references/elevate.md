@@ -11,8 +11,11 @@ an **absolute bar** — a still a motion studio would put in its reel, built as 
 first build**, references/cinematic-look.md) — never against the previous version, and a round that only decorates
 does not count.
 
-It is not optional and it does not wait for the user: it runs after the first complete build has passed the gates
-(SKILL.md step 7), after a redesign you carry out, and on any stretch the user calls flat ("밋밋해", "아쉬워"). The
+It is heavy work, so it waits for the user's word (SKILL.md, **Heavy work waits for the user's word**): each round
+shoots sheets across the video, starts an art director subagent and rebuilds, which takes tens of minutes to hours on a
+long 3D video. Offer it in one line at the hand-off of a first build or a redesign, with what it costs, and run it when
+the user asks for it ("고도화해"); a stretch the user calls flat ("밋밋해", "아쉬워") is a request for a round on that
+stretch. The
 standards it applies are already written down — motion-design.md (§5 motion language, §7 composition, §8–8b shots and
 film grammar, §12 craft), craft-notes.md (the owner's floor and critiques), type-fx.md. What was missing is someone who
 holds the work to them.
@@ -139,8 +142,8 @@ as hero type" — not "make it more dynamic".
   first (cinematic-look.md §2). Find each new technique in cokacmotion (SKILL.md step 5) and rebuild it for this video.
 - Keep what the director said to keep. Keep the determinism rules (player-api.md §4).
 - Re-shoot exactly the stretches you changed, before and after (`--out screenshots/before`, `…/after`), run the gates
-  (`check.mjs`, `smoke.mjs`, `snapshot.mjs --seekcheck` when canvases or caches changed; `errscan.mjs` only when the
-  user asks for it).
+  (`check.mjs`, `smoke.mjs`, `snapshot.mjs --times … --seekcheck` on the changed moments when canvases or caches
+  changed; `errscan.mjs`, `check_fonts.mjs` and whole-video snapshot runs only when the user asks for them).
 - You may disagree with an upgrade: say why in one line in the next round's brief; the director decides.
 
 ## 6. Rounds, stopping, reporting

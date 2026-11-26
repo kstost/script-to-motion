@@ -236,7 +236,7 @@ node <skill>/scripts/text_to_paths.mjs <dir> --list
   read from the project's own files (sha256 checked against the catalogue or `fonts.lock.json`).
   Variable Pretendard is instanced at `--weight`. A character the font lacks is an error; there is no fallback.
   Outline only the lines the video shows (OFL FAQ 1.1: outlines used for graphics and video titling are design
-  use; never dump a character set). `check.mjs` and `check_fonts.mjs` verify provenance.
+  use; never dump a character set). `check.mjs` verifies provenance.
 - `TX.glyphs(container, key, { by: 'piece'|'glyph', anchor: [0.5, 0.5], fill, stroke })`. An HTML container gets an
   SVG at its origin (`anchor` picks the point of the text block placed there). An `<svg>`/`<g>` is drawn into at
   `x, y`. The fill defaults to `currentColor`, so CSS `color` styles it.
@@ -264,8 +264,8 @@ TX.ripple(g, a, b);  TX.dissolve(g, at, { sweep: 0.8 });
 ```
 
 - `raster` draws with an installed family (catalogue or Google Fonts `ofl/`, fonts.md) after loading exactly those
-  glyphs. `check_fonts.mjs` fails if the family isn't installed or misses a character, because a canvas would
-  silently use a system font. It also takes
+  glyphs. Use only an installed family that has every character, because a canvas would silently use a system font
+  (`check_fonts.mjs` catches this when the user asks for it). It also takes
   `gradient`, `stroke`, `tracking`, `lineHeight` and multi-line `\n`.
 - Tiles at home are drawn as one image, so the text stays crisp until a tile moves. Moved tiles are drawn one by
   one (`mode: 'dot'` fills squares of the tile's colour, faster for 2–3 px particles).
@@ -312,8 +312,8 @@ TX.ripple(g, a, b);  TX.dissolve(g, at, { sweep: 0.8 });
   frame after): one-frame pops (the swap from original to copies, a unit reset at a window edge) show up only there.
 - `snapshot.mjs --perf`: JavaScript time per frame. Painting many large copies or blurred units also costs GPU
   time that headless Chromium doesn't measure, so watch the real playback once.
-- `check.mjs` verifies `js/glyphs.js` provenance; `check_fonts.mjs` checks DOM glyphs, outline provenance and
-  canvas-text coverage.
+- `check.mjs` verifies `js/glyphs.js` provenance; `check_fonts.mjs` (only when the user asks for it) checks DOM
+  glyphs, outline provenance and canvas-text coverage.
 - Layout warnings ignore decorative copies (`[data-fx-copy]`), units of one group crossing each other, and units an
   effect is moving.
 

@@ -5,6 +5,9 @@
  *   node check_fonts.mjs <projectDir> [--step 0.5]   (default: every 0.5 s plus each cue's middle and end;
  *                                                     --step 0: only each cue's middle and end — quick, misses short beats)
  *
+ * Run it ONLY when the user asks for it: it seeks the whole video in a real browser, which takes hours on a long 3D
+ * video. The routine font check is check.mjs (SKILL.md, "Heavy work waits for the user's word").
+ *
  * Why: a system font (system-ui, Menlo, SF Mono, Consolas, Apple SD Gothic Neo, Malgun Gothic…) renders
  * differently on the recording machine than in the verification, and some system fonts carry
  * licences that don't cover a published video. The rule in this skill: only fonts shipped in

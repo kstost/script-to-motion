@@ -121,4 +121,4 @@ if (!/href=["']css\/fonts\.css["']/.test(html)) {
   html = html.replace(/(\s*)<link rel="stylesheet" href="css\/style\.css">/, '$1<link rel="stylesheet" href="css/fonts.css">$1<link rel="stylesheet" href="css/style.css">');
   fs.writeFileSync(indexPath, html);
 }
-console.log('\nNext: use the family in style.css, then node check_fonts.mjs <projectDir> to prove every glyph is covered.');
+console.log('\nNext: use the family in style.css, then node check.mjs <projectDir>. (check_fonts.mjs proves every glyph is covered; it is slow — run it only when the user asks.)');
