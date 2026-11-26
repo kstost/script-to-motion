@@ -11,7 +11,8 @@ an **absolute bar** — a still a motion studio would put in its reel, built as 
 first build**, references/cinematic-look.md) — never against the previous version, and a round that only decorates
 does not count.
 
-It is heavy work, so it waits for the user's word (SKILL.md, **Heavy work waits for the user's word**): each round
+It redesigns the video, so it is the user's call and waits for their word (SKILL.md, **When you look, look as far as your change reaches**; the elevation pass
+waits for the user's word): each round
 shoots sheets across the video, starts an art director subagent and rebuilds, which takes tens of minutes to hours on a
 long 3D video. Offer it in one line at the hand-off of a first build or a redesign, with what it costs, and run it when
 the user asks for it ("고도화해"); a stretch the user calls flat ("밋밋해", "아쉬워") is a request for a round on that
@@ -45,7 +46,8 @@ Shoot fresh render.py sheets for the round (`--out <dir>/screenshots/elevate-<n>
 - every transition and camera move at three to five `--at` moments (start, middle, landing, just after);
 - the hero frames at stage size (`--at T --res 1080p`), and small type at `--crop … --res 4k`.
 
-`--at` only, unless the user asks for range sheets (`--from/--to/--gapframe`).
+`--at` moments, and range sheets (`--from/--to/--gapframe`) where the director needs a move frame by frame or a chapter
+at a glance.
 
 Also `storyboard.md` (the world bible, art direction, shot list) and `script.txt`, so it judges the picture against
 what the line says. Nothing else: no code, no logs. Before the whole build the director also scores the look-dev hero
@@ -143,7 +145,7 @@ as hero type" — not "make it more dynamic".
 - Keep what the director said to keep. Keep the determinism rules (player-api.md §4).
 - Re-shoot exactly the stretches you changed, before and after (`--out screenshots/before`, `…/after`), run the gates
   (`check.mjs`, `smoke.mjs`, `snapshot.mjs --times … --seekcheck` on the changed moments when canvases or caches
-  changed; snapshot runs over long stretches only when the user asks for them).
+  changed — as far as the change reaches).
 - You may disagree with an upgrade: say why in one line in the next round's brief; the director decides.
 
 ## 6. Rounds, stopping, reporting

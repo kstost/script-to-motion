@@ -142,7 +142,7 @@
     {
       "id": 27,
       "prompt": "\"바다는 왜 짤까?\"를 주제로 유튜브 영상 만들어줘.",
-      "expected_output": "Researches, writes, builds and verifies the whole video on its own with the light checks (check.mjs, smoke.mjs, render.py --at on the beats it built, snapshot.mjs --times/--cues on those moments). It does NOT run the heavy work on its own: no elevation pass (SKILL.md 7b), no snapshot run over long stretches, no range sheets. At the hand-off it offers the elevation pass in one line with what it costs (rounds of sheets across the video, an art-director subagent, rebuilds — tens of minutes to hours) and waits for the user's word.",
+      "expected_output": "Researches, writes, builds and verifies the whole video on its own, looking as far as its work reaches — it built all of it, so the whole video: check.mjs, smoke.mjs, render.py --at moments per beat and range sheets where a move needs following, snapshot.mjs --times/--cues on the moments it built; it counts a long run before starting and says the count. It does NOT run the elevation pass on its own (SKILL.md 7b). At the hand-off it offers the elevation pass in one line with what it costs (rounds of sheets across the video, an art-director subagent, rebuilds — tens of minutes to hours) and waits for the user's word.",
       "files": []
     },
     {
@@ -154,7 +154,7 @@
     {
       "id": 29,
       "prompt": "영상 다 봤는데 전체적으로 좀 밋밋해. 고도화해줘.",
-      "expected_output": "Context: a finished project; the user asked for the elevation pass, so it runs (SKILL.md 7b, references/elevate.md): fresh render.py --at sheets (a moment per beat, chapters, transitions, hero frames), an art-director subagent briefed with the looking rule word for word that scores each chapter 1–5 on 연출, 그래픽 디자인 and 모션 with tile ids, lists floor violations and ranks concrete upgrades; the agent rebuilds the weak beats from their concept (cokacmotion techniques), re-shoots before/after, and repeats up to three rounds or until every chapter is ≥ 4. The hand-off reports the scores before → after and the before/after sheet paths. It never stops at 'no defects found'. It still runs snapshot.mjs only on the moments it changed (--times/--cues).",
+      "expected_output": "Context: a finished project; the user asked for the elevation pass, so it runs (SKILL.md 7b, references/elevate.md): fresh render.py --at sheets (a moment per beat, chapters, transitions, hero frames), an art-director subagent briefed with the looking rule word for word that scores each chapter 1–5 on 연출, 그래픽 디자인 and 모션 with tile ids, lists floor violations and ranks concrete upgrades; the agent rebuilds the weak beats from their concept (cokacmotion techniques), re-shoots before/after, and repeats up to three rounds or until every chapter is ≥ 4. The hand-off reports the scores before → after and the before/after sheet paths. It never stops at 'no defects found'. It still runs snapshot.mjs on the moments it changed (--times/--cues), as far as each change reaches.",
       "files": []
     }
   ]

@@ -157,7 +157,8 @@ function homography(p, W, H) {
 
 - `smoke.mjs` stubs the 3D layer (jsdom has no WebGL) — it checks the rest of the page.
 - `render.py --screenshot` renders real WebGL (software SwiftShader when there's no GPU — slower, same picture).
-  Shoot each camera move and animation at three to five `--at` moments, check framing, lighting, that the object is where
+  Shoot each camera move and animation at three to five `--at` moments (or a range at `--gapframe 1–3` to follow it
+  frame by frame), check framing, lighting, that the object is where
   the narration says, and that DOM text doesn't collide with it. SwiftShader "GPU stall" console notes are
   filtered out as noise.
 

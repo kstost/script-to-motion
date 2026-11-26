@@ -66,7 +66,7 @@ def scratch(p):
 def how(project):
     d = str(project) if project else '<dir>'
     return ('The picture of a video is looked at ONLY on render.py sheets (script-to-motion, absolute rule): '
-            f'python3 {d}/render.py {d} --screenshot … — exact moments (--at T,T,…: the way an agent looks; a stretch --from A --to B --gapframe N only when the user asks for it), '
+            f'python3 {d}/render.py {d} --screenshot … — exact moments (--at T,T,…) or a stretch (--from A --to B --gapframe N), '
             'detail (--res 1080p|4k, --crop X,Y,W,H in stage px), a frame that depends on the seek path (--at T --via SEC: '
             'both captures and the differing pixels marked), one illustration module (--art NAME --viewbox "X Y W H" --at …), '
             'a clip, a recording or a rendered MP4 (render.py <video file> --screenshot, with --at T, --res 1080p or --crop X,Y,W,H '

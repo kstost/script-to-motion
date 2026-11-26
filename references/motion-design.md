@@ -455,20 +455,21 @@ white div from `opacity .6 → 0` in 0.25 s) on a big reveal. Use once or twice,
 - [ ] `check.mjs` passes; `smoke.mjs` shows the expected scene and text for every cue and no scene-less gaps.
 - [ ] Every font on screen (captions included) is an SIL OFL 1.1 catalogue font installed in `fonts/` with its licence file — `check.mjs` checks the families, stacks and licences.
 - [ ] You looked at render.py sheets (each chapter you built or changed, every key moment in it) and re-shot what
-      you fixed; snapshot.mjs on those moments (`--times`/`--cues`) reports no unintended layout warnings. (A sweep
-      or snapshot runs over long stretches only when the user asks for it.)
+      you fixed; snapshot.mjs on those moments (`--times`/`--cues`) reports no unintended layout warnings. (The whole
+      video when a change reaches all of it.)
 - [ ] Opening frame (t=0) is intentional (it's what shows while fullscreen settles), and the last frame
       is a clean, resolved composition.
 - [ ] Every emphasis/dim state has a one-sentence reason; no element flashes its default state before
-      its entrance; no one-frame jumps (render.py `--at` sheets: three to five moments across every transition).
+      its entrance; no one-frame jumps (render.py sheets: three to five `--at` moments across every transition, or a
+      range at `--gapframe 1–3`).
 - [ ] Data beats carry an on-screen takeaway, not only the numbers (script-writing.md §2).
 - [ ] Every camera move, cut, match cut and impact has a reason in that moment's words or story (§8b, §12); a
       signature transition carries the chapter changes; no effect is there to fill a count.
 - [ ] The hero lines have typography that does something meaningful (type-fx.md): each one's treatment
       says what the line says, stays readable while spoken, and leaves a clean frame behind.
 - [ ] `snapshot.mjs --times … --seekcheck` passes on the moments you built or changed: every frame looks the same when
-      reached again (no accumulated state). Over long stretches only when the user asks for it.
-- [ ] If the user asked for the elevation pass (references/elevate.md — heavy work, never on your own): an art director scored every chapter on 연출, 그래픽 디자인 and
+      reached again (no accumulated state). Over the whole video when a change reaches all of it.
+- [ ] If the user asked for the elevation pass (references/elevate.md — the user's call, never on your own): an art director scored every chapter on 연출, 그래픽 디자인 and
       모션; every chapter reached 4 on all three (or what is left is in the hand-off), with before/after sheets.
 
 ## 12. Creative craft — what makes it motion *design*

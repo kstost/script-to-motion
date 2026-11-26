@@ -120,9 +120,9 @@ textures, shaders and art are baked at load, and without a GPU all of it is draw
 once per command, and many `--res 1080p` moments (one tile per sheet) cost one build plus each tile's own seek and
 capture. So the moments one look needs go into one command (one `--at` list, one range), not one command each. A 41-minute video at `--gapframe 300` is about 490 tiles, 21 sheets.
 
-**Choosing the gap** — for ranges the user asks for (or runs themselves). An agent looks with `--at` only (a few
-exact moments: a beat's entrance, hold and exit; three to five moments across a transition) unless the user asks for a
-range.
+**Choosing the gap** — pick what answers the question: exact moments with `--at` (a beat's entrance, hold and exit;
+three to five moments across a transition), or a range at a gap from the table. Before a long run, count it: tiles ×
+what one took on the last run (SKILL.md, **When you look, look as far as your change reaches**).
 
 | to see | gap at 60 fps |
 |---|---|
@@ -133,9 +133,9 @@ range.
 
 ## 4. Sheets are how the agent looks
 - **Work you do on your own** (the first build, an improvement you decide on, a redesign): make sheets yourself and look
-  at them, with `--at` moments only unless the user asks for a range. Look at what you built or changed: a moment per
-  beat of that stretch, then its key moments and transitions (references/visual-review.md); a sweep of the whole video
-  is heavy work, only when the user asks for it,
+  at them, with `--at` moments or a range, whichever answers the question. Look as far as your change reaches: a
+  moment per beat of the stretch you built or changed, then its key moments and transitions
+  (references/visual-review.md); the whole video when the change reaches all of it,
   and keep improving until a pass finds nothing. It is the one way you look at the picture — absolute: no screenshot code
   of your own, no ffmpeg frame grabs, no image another tool left. A clip the user gave you is looked at the same way:
   `render.py <clip> --screenshot --out <dir>/screenshots/clips/<key>`.

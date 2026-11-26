@@ -36,14 +36,16 @@ what ends up in the video file. This is the loop that turns "it should look righ
 Run render.py from the project (`<dir>/render.py`, a copy sits in every project). Without `--progress` it prints only
 the full paths of the sheets: open those images. Full reference: render.md §3–4.
 
-**Agents look with `--at` only** — a few exact moments per command — unless the user asks for a range. Ranges
-(`--from A --to B --gapframe N`, `--gapframe 120` for the whole video) film every N-th frame and cost many times more;
-they are for the user's own runs, the A key's pasted command, and when the user asks for one.
+**Pick what answers the question.** Exact moments with `--at` — a beat's entrance, hold and exit, three to five
+moments across a transition — or a range (`--from A --to B --gapframe N`, `--gapframe 120` for the whole video) when you
+need the motion itself or a stretch at a glance. How far: as far as your change reaches (SKILL.md, **When you look, look as far as your change reaches**).
 
 ```bash
-python3 <dir>/render.py <dir> --screenshot --at 4,12,20,28,36            # one moment per beat (the whole video: only when the user asks)
+python3 <dir>/render.py <dir> --screenshot --at 4,12,20,28,36            # one moment per beat
 python3 <dir>/render.py <dir> --screenshot --at 12.2,15,19.6             # how one beat enters, holds, leaves
 python3 <dir>/render.py <dir> --screenshot --at 7.0,7.4,7.7,8.0,8.4      # a transition: start → middle → landing → after
+python3 <dir>/render.py <dir> --screenshot --from 7 --to 8.5 --gapframe 2  # the same move frame by frame
+python3 <dir>/render.py <dir> --screenshot --gapframe 120                  # the whole video at a glance (a change that reaches all of it)
 python3 <dir>/render.py <dir> --screenshot --at 7.4,8.0 --out <dir>/screenshots/before   # keep a set
 python3 <dir>/render.py <dir> --screenshot --at 11.5,23                      # exactly these moments
 python3 <dir>/render.py <dir> --screenshot --at 23 --res 1080p               # one moment at stage size: small type, detail
@@ -80,8 +82,8 @@ No browser yet? See browser-setup.md (`node <skill>/scripts/setup_browser.mjs`);
    beat (each cue's hold). On the sheets that stretch is one picture: is there variety of framing, scale and colour,
    or the same layout over and over? Does the colour or the camera escalate with the story? Find the frozen stretches
    yourself: where the narrator keeps talking but nothing on screen follows the words, fix it; stillness that means
-   something (a line landing, a held beat) stays. A sweep of the **whole video** this way is heavy work: only when the
-   user asks for it (SKILL.md, **Heavy work waits for the user's word**).
+   something (a line landing, a held beat) stays. The **whole video** this way when your change reaches all of it (a
+   font, a colour, a shared module) — a range sheet at `--gapframe 120` shows it at a glance.
 2. **Beat by beat** — in that stretch: every beat's entrance, hold and exit as `--at` moments. Read the tiles against storyboard.md, cue by cue.
 3. **Key moments** — for every beat the story depends on (an encounter, a reveal, a push-in, the payoff), shoot the
    moments around it (`--at`: just before the words, on them, just after) and check that the moment happens **on screen, while it is being said** (§5).
@@ -136,8 +138,8 @@ These measure and write no picture. Read what they report; every warning ends wi
 command for those moments: run it and open the sheet.
 
 Run them on the moments you built or changed: `snapshot.mjs` needs `--times` or `--cues` and has no whole-video sweep.
-Each moment is a seek that renders the page (3D included) and `--seekcheck` triples the count, so naming many moments
-is heavy work that waits for the user's word (SKILL.md, **Heavy work waits for the user's word**).
+Each moment is a seek that renders the page (3D included) and `--seekcheck` triples the count: name the moments your
+change reaches, and count before a long run (SKILL.md, **When you look, look as far as your change reaches**).
 
 ```bash
 S=<skill>/scripts

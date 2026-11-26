@@ -87,7 +87,7 @@ Add `media/stills/` to the project's ignore list when it's a repo; it is rebuilt
 how long the waiting lasts), make sheets from the video file itself with render.py, and keep them under the project's
 `screenshots/`:
 `python3 <dir>/render.py <dir>/media/master/<file> --screenshot --at 2,9,15 --out <dir>/screenshots/clips/<key>`
-(seconds in the clip; a range with `--gapframe` only when the user asks for it); for a detail (a small button, a line of text) add `--at T` with `--res 1080p`
+(seconds in the clip; or a range, `--from A --to B --gapframe N`, to follow what happens); for a detail (a small button, a line of text) add `--at T` with `--res 1080p`
 or `--crop X,Y,W,H` in the clip's own pixels — never an ffmpeg frame grab of your own. To see the clips placed in the
 video, shoot the project
 (visual-review.md); render.py films them from `media/render-stills`, which `stills.mjs <dir> --out media/render-stills

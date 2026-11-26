@@ -125,29 +125,35 @@ It plays offline from `file://` — no server, no CDN.
   and `smoke.mjs` — the page booted in jsdom: runtime errors and `console.error`, such as a chapter builder failing
   inside its try/catch; read `wave.mjs` for dead air when sound or timing changed). Don't shoot or measure the result. Say
   what changed at which time and cue id. Notes arrive as `0:55.12 / 9:13.99 [op05] 대사…` (the player's S key).
-- **Heavy work waits for the user's word.** Whatever runs across the whole video, or in rounds, runs only when the user
-  asks for it: never as a routine gate, never after a fix, never at the end of a job or at the hand-off, never in a
-  subagent's brief, never "once, to be safe". On a long 3D video each of these takes many minutes to hours:
-  - `snapshot.mjs` over long stretches — `--times`/`--cues` naming many moments (each one is a seek that renders the
-    page, 3D included; `--seekcheck` triples it);
-  - render.py range sheets (`--from/--to/--gapframe`) and a sweep of the whole video (one `--at` moment per beat);
-  - the elevation pass (step 7b: rounds of sheets across the whole video, an art director subagent and rebuilds).
+- **When you look, look as far as your change reaches; the elevation pass waits for the user's word.** The browser
+  draws on a GPU — in a container always the host's (browser-setup.md §4; one render.py sheet: 36 s on a container's
+  CPU, 4 s on an M3 Pro) — so looking is not rationed. The scope follows from what you changed, never from habit:
+  - a beat, a transition or a module you built or changed: that stretch — `--at` moments across it, or a range sheet
+    (`--from A --to B --gapframe 1–3`) to follow a move frame by frame — and `snapshot.mjs` on the same moments
+    (`--times T1,T2 [--seekcheck]` or `--cues id,…`);
+  - a change that reaches the whole video (a font, a colour or the grade, a shared module, effect or camera rule, the
+    player, the timing of every cue): the whole video — a range sheet (`--gapframe 120`) or one `--at` moment per beat,
+    and `snapshot.mjs --cues` over the cues it touches;
+  - never the whole video as a routine gate, "once, to be safe", or at the hand-off when nothing that reaches it
+    changed.
 
-  What runs on its own is light: `check.mjs` (also the routine font check: installed families, licences, hashes, font
-  stacks, canvas text without `ctx.font`), `smoke.mjs` (the routine runtime check), `wave.mjs`, `render.py --screenshot
-  --at` on the moments you are working on, and `snapshot.mjs` limited to them (`--times T1,T2 [--seekcheck]` or
-  `--cues id,…`). When a heavy check would help, say so in one line with what it costs, and wait for the go-ahead.
+  Before a long run, count it — frames or seeks × what one took on the last run — and say the count in one line as it
+  starts; keep its progress visible (never an arbitrary time limit). Always light and always fine: `check.mjs` (also
+  the routine font check: installed families, licences, hashes, font stacks, canvas text without `ctx.font`),
+  `smoke.mjs` (the routine runtime check), `wave.mjs`. What waits for the user's word: the elevation pass (step 7b: an
+  art director's rounds and rebuilds — it redesigns the video, which is the user's call, not a check) and `--clear`.
+  For a fix the user asked for, the bullet above still holds: no sheets.
 - **Work you do on your own: look at it with `render.py --screenshot`, and improve it until it is right.** This covers
   the first build, anything you decide to improve, and a redesign you carry out.
-  - The command is `python3 <dir>/render.py <dir> --screenshot --at T1,T2,…`: a few exact moments. It films those
-    frames at 480p, the same way it films the MP4, into a grid with frame · time · cue under each tile in
+  - The command is `python3 <dir>/render.py <dir> --screenshot --at T1,T2,…` (exact moments) or `--from A --to B
+    --gapframe N` (every N-th frame of a stretch). It films those frames at 480p, the same way it films the MP4, into a grid with frame · time · cue under each tile in
     `<dir>/screenshots/`, and prints the sheets' full paths: open them. Sheets pile up there (each name holds its run
     time and what it shows; nothing is removed), so open the paths this run printed. `--clear` removes earlier sheets:
     never pass it unless the user asks for it.
-  - **Look with `--at` only, unless the user asks otherwise** (every agent, every look). Pick the moments that answer
-    the question: a beat's entrance, hold and exit; three to five moments across a transition (its start, the
-    middle, the frame where the move lands, one just after). Range sheets (`--from/--to/--gapframe`) film every N-th
-    frame of a stretch and cost many times more; run one only when the user asks for it.
+  - **Pick what answers the question** (every agent, every look): exact moments with `--at` — a beat's entrance, hold
+    and exit; three to five moments across a transition (its start, the middle, the frame where the move lands, one
+    just after) — or a range sheet when you need the motion itself: a move frame by frame (`--gapframe 1–3`), a
+    chapter or the whole video at a glance. How far: the bullet above.
   - A clip the user gave you is looked at the same way: `render.py <clip file> --screenshot`.
   - It is the only way you look at the picture — absolute, every situation, every agent (next section).
   - The player's **A** key copies such a command for the moment on screen (a ±1 s stretch); **W** copies the command
@@ -162,11 +168,10 @@ It plays offline from `file://` — no server, no CDN.
 - **A crafted world from the first build** (absolute, below): a lit, material, deep world with a moving camera — never
   the infographic look of thin lines and small diagrams on a dark stage. Each technique is drawn from the user's
   technique library (cokacmotion) — step 5.
-- **Finish everything; only the recording and the heavy work wait.** From a script, a topic or a planning doc,
-  research, plan, write, build and verify the whole video on your own, with the light checks. Don't stop to ask, and
-  don't wait for the lines to be approved. The heavy work (above) — the whole-video checks and the elevation pass
-  (step 7b: an art director scores direction, graphic design and motion, and you rebuild) — waits for the user's word:
-  offer it at the hand-off. The one
+- **Finish everything; only the recording and the elevation pass wait.** From a script, a topic or a planning doc,
+  research, plan, write, build and verify the whole video on your own, looking as far as your work reaches. Don't stop
+  to ask, and don't wait for the lines to be approved. The elevation pass (step 7b: an art director scores direction,
+  graphic design and motion, and you rebuild) waits for the user's word: offer it at the hand-off. The one
   thing you never do on your own is record the user's voice, because it is their voice and their credits. The finished
   video plays with silent placeholder narration and captions. The user reviews it and decides whether to record; then
   run `tts.mjs --approved` (step 4).
@@ -196,12 +201,12 @@ full paths; open those images and no other. There is no exception for speed, siz
 
 | to see | command (`python3 <dir>/render.py <dir> --screenshot` + …) |
 |---|---|
-| exact moments — **the way agents look** (a beat's entrance/hold/exit, 3–5 moments across a transition, a warning's time, the frame the user named) | `--at 11.5,12.2,23` |
-| a stretch, every N-th frame — **only when the user asks for it** | `--from A --to B --gapframe N` (`--gapframe 120` alone: the whole video) |
+| exact moments (a beat's entrance/hold/exit, 3–5 moments across a transition, a warning's time, the frame the user named) | `--at 11.5,12.2,23` |
+| a stretch, every N-th frame (a move frame by frame, a chapter at a glance; the whole video when a change reaches all of it) | `--from A --to B --gapframe N` (`--gapframe 120` alone: the whole video) |
 | small type, a glyph, a thin line, 4K sharpness | `--at T --res 1080p` (one stage-size tile per image) · `--at T --crop X,Y,W,H --res 4k` (a stage rectangle, 2×) |
 | a frame that differs when reached another way (`snapshot.mjs --seekcheck` prints this command) | `--at T --via SEC`: [in order \| from SEC \| difference], the differing pixels marked and counted |
 | one illustration module (`js/art/*.js`) on its own | `--art NAME --viewbox "X Y W H" --at 0,0.6,1.2 [--state JSON] [--opts JSON] [--group]` |
-| a clip the user gave you, a screen recording, a rendered MP4 | `python3 <dir>/render.py <clip file> --screenshot …` — the same `--at` (ranges only when the user asks), and for detail `--res 1080p` or `--crop X,Y,W,H` in the file's own pixels (1:1) |
+| a clip the user gave you, a screen recording, a rendered MP4 | `python3 <dir>/render.py <clip file> --screenshot …` — the same `--at` or ranges, and for detail `--res 1080p` or `--crop X,Y,W,H` in the file's own pixels (1:1) |
 | before / after a change | the same command twice, `--out <dir>/screenshots/before` and `--out <dir>/screenshots/after` |
 
 A project made before these options has an older `render.py` that does not know them: copy the skill's over it
@@ -1034,11 +1039,11 @@ on `script.txt`, and the internal-name list over the narration and every on-scre
 first-time listener**; script-writing.md §0b).
 
 What the viewer gets is what `render.py` films, so you look at the video with `render.py --screenshot`, the same way
-the MP4 is made, **at exact moments (`--at`) unless the user asks for ranges**. Read `references/visual-review.md` (the
+the MP4 is made — exact moments (`--at`) or a stretch (a range sheet), as far as your change reaches. Read `references/visual-review.md` (the
 review loop) the first time; the short version:
 
 ```bash
-# looking — render.py sheets (open the images whose paths it prints); agents use --at only
+# looking — render.py sheets (open the images whose paths it prints)
 python3 <dir>/render.py <dir> --screenshot --at 12.2,15,19.6                    # one beat: enter, hold, leave
 python3 <dir>/render.py <dir> --screenshot --at 7.0,7.4,7.7,8.0,8.4             # a transition or camera move: start → landing → after
 python3 <dir>/render.py <dir> --screenshot --at 23 --res 1080p                  # one moment at stage size (small type, detail)
@@ -1046,7 +1051,9 @@ python3 <dir>/render.py <dir> --screenshot --at 23 --crop 1200,600,640,360 --res
 python3 <dir>/render.py <dir> --screenshot --at 66.3 --via 74.3                 # a seekcheck difference: both ways + the diff
 python3 <dir>/render.py <dir> --screenshot --art dino --viewbox "-200 -130 400 260" --at 0,0.6,1.2   # one js/art module
 python3 <dir>/render.py <clip file> --screenshot --at 2,9,15 --out <dir>/screenshots/clips/<key>   # what a user's clip shows
-# ranges (--from A --to B --gapframe N, --gapframe 120 for the whole video) only when the user asks for them
+python3 <dir>/render.py <dir> --screenshot --from 7 --to 8.5 --gapframe 2        # a move frame by frame
+python3 <dir>/render.py <dir> --screenshot --from 120 --to 240 --gapframe 30     # a chapter at a glance
+python3 <dir>/render.py <dir> --screenshot --gapframe 120                         # the whole video (a change that reaches all of it)
 node <skill>/scripts/stills.mjs <dir> --out media/render-stills --fps 60 --scale 0.4444   # once, when the video places clips
 
 # automatic checks — they measure and draw no picture; each prints the render.py command for the moment it reports
@@ -1061,15 +1068,15 @@ node <skill>/scripts/wave.mjs <dir> --cue <id>             # one take as recorde
 ```
 
 For a fix the user asked for, the gate is `check.mjs` + `smoke.mjs` (+ reading `wave.mjs` when relevant), with no
-sheets. The heavy work — `snapshot.mjs` over long stretches, range sheets, a sweep
-of the whole video, the elevation pass — runs only when the user asks for it. The loop below is for work you do on your
-own and for moments the user asks you to look at.
+sheets. Work you do on your own you look at as far as it reaches (**When you look, look as far as your change
+reaches**, above); the elevation pass waits for the user's word. The loop below is for work you do on your own and for
+moments the user asks you to look at.
 
 - **render.py sheets are how you see the video.** Open every sheet and look properly: story, the shot, focus, text,
   acting, composition, and **no frame that would pass as a slide** (boxes, cards, bullets, tables) (visual-review.md
   §3). Look at what you built or changed: each beat's entrance, hold and exit and every key moment in it, and check
-  that each happens on screen while it is said (visual-review.md §5). A sweep of the whole video (one moment per beat)
-  only when the user asks for it.
+  that each happens on screen while it is said (visual-review.md §5). The whole video (a range sheet, or one moment per
+  beat) when your change reaches all of it.
 - Shoot every transition and camera move at three to five `--at` moments (its start, the middle, the landing, just
   after) to catch jolts, default-state flashes, and unexplained dim/bright states; `snapshot.mjs --times … --seekcheck`
   on those moments covers determinism without pictures. Look for stretches where nothing follows the words and fix them, unless a stillness is
@@ -1093,9 +1100,9 @@ own and for moments the user asks you to look at.
 **A video that passes every check can still disappoint.** The user's words about such videos: "연출에 대한 아쉬움, 더
 섬세한 그래픽 디자인 모션의 표현 등등 전체적으로 미적인 부분에서 큰 아쉬움들이 있어." Step 7 finds what is *wrong*;
 this step makes it *good*. The director scores against the **absolute bar** of **A crafted world from the first build**
-(a reel-worthy still; the infographic look scores 2 at best) — never against the previous round. It is heavy work
-(each round: sheets across the whole video, an art director subagent, rebuilds — tens of minutes to hours on a long 3D
-video), so it waits for the user's word: at the hand-off, offer it in one line with what it costs, and run it when the
+(a reel-worthy still; the infographic look scores 2 at best) — never against the previous round. It redesigns the
+video, in rounds (each: sheets across the whole video, an art director subagent, rebuilds — tens of minutes to hours on
+a long 3D video), so it is the user's call and waits for their word: at the hand-off, offer it in one line with what it costs, and run it when the
 user says so ("고도화해", or a note that a stretch is flat). Then read `references/elevate.md` and:
 1. Shoot fresh sheets of the whole video, every chapter, every transition and the hero frames.
 2. An **art director** — a separate subagent with no stake in the code, briefed with "Looking at the picture" word for
@@ -1141,8 +1148,7 @@ Reply in the user's language with:
 - the defaults you chose, the length, and anything unresolved (placeholder audio, takes the user reported).
 - the elevation (step 7b), if the user asked for it: rounds, the director's scores before → after on 연출 · 디자인 ·
   모션, the most visible changes with their before/after sheet paths, and what the director still wanted that was not
-  done. If not, one line offering it and the other heavy checks (snapshot.mjs over long stretches), with what
-  they cost.
+  done. If not, one line offering it, with what it costs.
 - what to read: `script.txt` (the script as plain text) and `storyboard.md` (the plan). When you researched, also point
   to `research.md` (sources) and list the facts you added beyond what the user gave you.
 - originality: all visuals, illustrations, effects and copy were made for this video; list any user-provided
