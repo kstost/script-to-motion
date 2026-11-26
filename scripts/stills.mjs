@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, openPage, run, pool, parseArgs } from './lib/browser.mjs';
-import { hostFfmpeg, hostJob, sharedRel, frames as hostFrames } from './lib/hostjobs.mjs';
+import { hostFfmpeg, hostJob, sharedRel, frames as hostFrames, reportResults } from './lib/hostjobs.mjs';
 import { projectOf, readRecord, recordGenerated, sha256File } from './lib/generated.mjs';
 
 const opt = parseArgs();
@@ -81,5 +81,6 @@ await pool(uniq, JOBS, async (m) => {
   if (done % 5 === 0 || done === uniq.length) console.log(`  ${done}/${uniq.length}`);
 });
 recordGenerated(cutDirs.flatMap((d) => fs.readdirSync(d).filter((f) => /^\d{5}\.jpg$/.test(f)).map((f) => path.join(d, f))), 'stills.mjs');
+if (ffHost) await reportResults(ffHost, cutDirs);         // (the host server's log names each clip's folder, with its count)
 if (missing.size) console.log(`⚠ skipped — master not found: ${[...missing].join(', ')}`);
 console.log(`stills ready — ${cut} cut, ${kept} kept (already this fps, this size or larger)`);

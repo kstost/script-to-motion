@@ -131,13 +131,18 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
   node "$HOME/Library/Application Support/script-to-motion/host/host-server.mjs" --show
   ```
 - **로그**: 요청이 올 때마다 서버 터미널에 줄이 찍힙니다. 작업이 시작할 때 `▶`, 끝날 때 `✓`(성공), `✖`(거부·실패와
-  이유), `■`(도구가 먼저 끊음)이고, 끝 줄에는 걸린 시간이 붙습니다. 같은 `#번호`가 한 작업의 시작과 끝입니다. 맨 뒤
+  이유), `■`(도구가 먼저 끊음)이고, 끝 줄에는 걸린 시간이 붙습니다. MP4를 만들 때는 조각(`encode-video`)마다 1%씩
+  진행이 `…` 줄로 찍힙니다(인코딩한 프레임 수 / 그 조각의 프레임 수, 초당 처리 프레임, 그 속도로 남은 시간). 도구가 결과
+  파일을 다 만들면 `result` 줄에 그 파일의 Mac 전체 경로와 크기가 찍힙니다(render.py의 시트와 MP4, tts.mjs의 MP3,
+  dub.mjs의 믹스, media_info.mjs의 재생용 사본, stills.mjs는 클립마다 폴더와 파일 수). 같은 `#번호`가 한 작업의 시작과 끝입니다. 맨 뒤
   `[…]`는 요청한 도구가 스스로 밝힌 내용입니다: 도구 이름, 프로젝트 폴더 이름, 실행할 때 준 옵션(경로는 마지막 이름만, 긴 값은
   줄여서). 브라우저 연결이 닫힐 때는 도구가 브라우저에 보낸 양(sent)과 브라우저가 돌려준 양(received, 대부분 찍은 그림)이
   함께 나옵니다.
   ```
   17:42:05  browser ▶ #3 connected  [render.py ai-lang-rank --screenshot --at 98.1,101.5,166.7 --out after-fix]
   17:42:12  browser ■ #3 closed · 7.6 s · sent 310 kB, received 24.5 MB  [render.py ai-lang-rank --screenshot --at 98.1,101.5,166.7 --out after-fix]
+  17:43:10  ffmpeg  … #6 encode-video — 41% (492/1200 frames) · 0:32 · 15.8 fps · about 0:45 left  [render.py ai-lang-rank --fast --jobs 5]
+  17:44:01  result  ✓ /Users/kst/VMIMGS/vmware_ubuntu_shared/langkind/ai-lang-rank/movie_20261126-174936_1080p.mp4 (31.2 MB)  [render.py ai-lang-rank --fast --jobs 5]
   17:44:07  ffmpeg  ▶ #4 decode-audio langkind/ai-lang-rank/audio/narration.wav  [render.py ai-lang-rank --fast --jobs 5]
   17:44:08  ffmpeg  ✓ #4 decode-audio langkind/ai-lang-rank/audio/narration.wav — ok · 1.2 s  [render.py ai-lang-rank --fast --jobs 5]
   17:45:02  blender ✓ #5 langkind/ai-lang-rank/assets3d/lamp.py — ok · GPU · 5.2 s  [blender_mcp.mjs run lamp.py]
@@ -148,8 +153,11 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
   - `/config` 조회는 찍지 않습니다.
 - **두 번 켜면**: 두 번째는 `port 47801 is in use — is the host server already running?`을 내고 아무것도 건드리지 않고
   끝납니다.
-- **동시에 여러 작업**: 브라우저 작업은 연결마다 따로 돌고, ffmpeg 작업은 Mac의 CPU 코어 수만큼 동시에 돌고 나머지는
-  기다립니다. Blender는 한 번에 하나씩 돕니다.
+- **동시에 여러 요청이 오면**: 들어온 순서대로 줄을 세워 하나씩 처리합니다(FIFO). 브라우저 연결 하나, ffmpeg 작업
+  하나가 각각 한 번에 하나만 돌고, 나머지는 차례를 기다립니다(로그에 `⋯ #번호 waiting its turn (N ahead)`). 브라우저와
+  ffmpeg는 따로 줄을 섭니다. MP4를 만들 때는 브라우저가 그린 프레임이 바로 인코딩으로 들어가서, 한 조각의 브라우저와
+  인코딩이 함께 돌아야 하기 때문입니다. Blender도 한 번에 하나씩 돕니다. 그래서 `--jobs 5`로 MP4를 만들어도 조각은
+  하나씩 차례로 그려집니다.
 - **꺼져 있을 때 컨테이너 도구**: 멈추고 `start it on the host: node install.mjs …`처럼 켜는 방법을 알려 줍니다(Node 도구는
   종료 코드 5).
 

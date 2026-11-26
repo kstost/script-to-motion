@@ -14,7 +14,8 @@
  *   probe          { file }                                         → ffprobe's JSON         (media_info; dub: a take's length)
  *   stills         { file, in, crop, width, rate, fps, count }      → JPEG frames            (stills)
  *   playback-copy  { file, audio }                                   → .mp4 bytes             (media_info --copy)
- *   encode-video   { encoder, codec, quality, fps, pixels, size?, png } + frames (upload) → .mp4 bytes  (render)
+ *   encode-video   { encoder, codec, quality, fps, pixels, size?, png, frames? } + frames (upload) → .mp4 bytes  (render;
+ *                  frames: how many the chunk has — the server's log then shows how far ffmpeg is, from its -progress)
  *   assemble       { pieces, narration?, clips, hevc }               → .mp4 bytes             (render: join + sound)
  *
  * How it stays safe (as video.mjs): ffmpeg/ffprobe run with an argument array, no shell; every value is a JSON number in
@@ -167,18 +168,20 @@ export function mediaJobs({ ffmpeg, ffprobe, shared }) {
         ...(bool(b.audio, 'audio') ? ['-c:a', 'aac', '-b:a', '160k'] : ['-an']), '-movflags', '+faststart', '-f', 'mp4'] };
     },
     'encode-video'(b) {
-      only(b, ['encoder', 'codec', 'quality', 'fps', 'pixels', 'size', 'png']);
+      only(b, ['encoder', 'codec', 'quality', 'fps', 'pixels', 'size', 'png', 'frames']);
       const enc = pick(b.encoder, { videotoolbox: 1, software: 1, lossless: 1 }, 'encoder') && b.encoder;
       const codec = pick(b.codec, { h264: 1, hevc: 1 }, 'codec') && b.codec;
       const quality = pick(b.quality, { high: 1, max: 1 }, 'quality') && b.quality;
       const fps = num(b.fps, 'fps', { min: 1, max: 240, int: true }), pixels = num(b.pixels, 'pixels', { min: 4, max: 1 << 28, int: true });
       const png = bool(b.png, 'png');
+      // frames (optional): how many the chunk has, for the log's progress — ffmpeg reports what it has encoded on fd 3
+      const total = b.frames === undefined || b.frames === null ? null : num(b.frames, 'frames', { min: 1, max: 1e8, int: true });
       if (!has(ENC, `${enc}|${codec}`)) throw bad('encoder/codec: lossless is H.264 only');
-      const head = [...BASE, '-format_whitelist', DEMUX.frames, '-f', 'image2pipe', '-framerate', String(fps), '-c:v', png ? 'png' : 'mjpeg', '-i', 'pipe:0'];
+      const head = [...BASE, ...(total ? ['-progress', 'pipe:3'] : []), '-format_whitelist', DEMUX.frames, '-f', 'image2pipe', '-framerate', String(fps), '-c:v', png ? 'png' : 'mjpeg', '-i', 'pipe:0'];
       const tail = ['-r', String(fps), '-g', String(fps * 2), '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
         '-bsf:v', `${codec}_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0`];
       if (enc === 'lossless') {               // as render.py: RGB first, then BT.709 YUV 4:4:4, qp 0
-        return { bin: ffmpeg, upload: true, out: { ext: 'mp4' }, args: [...head,
+        return { bin: ffmpeg, upload: true, out: { ext: 'mp4' }, progress: total, args: [...head,
           '-vf', 'format=rgb24,scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv444p',
           '-c:v', 'libx264', '-qp', '0', '-preset', 'medium', ...tail] };
       }
@@ -198,7 +201,7 @@ export function mediaJobs({ ffmpeg, ffprobe, shared }) {
         a.push('-profile:v', 'main', '-x265-params', 'log-level=error', ...(quality === 'max' ? ['-preset', 'slow', '-crf', '14'] : ['-preset', 'medium', '-crf', '18']));
       }
       if (codec === 'hevc') a.push('-tag:v', 'hvc1');
-      return { bin: ffmpeg, upload: true, out: { ext: 'mp4' }, args: [...a, ...tail] };
+      return { bin: ffmpeg, upload: true, out: { ext: 'mp4' }, progress: total, args: [...a, ...tail] };
     },
     assemble(b) {
       only(b, ['share', 'pieces', 'narration', 'clips', 'hevc']);
@@ -218,14 +221,25 @@ export function mediaJobs({ ffmpeg, ffprobe, shared }) {
   };
 
   // ---------- running ----------
-  const spawnJob = async (bin, args, ctx, { stdin = null, stdoutTo = null, cwd } = {}) => {
+  /** onProgress(n): a job run with -progress pipe:3 — ffmpeg's frame count as it goes (fd 3, key=value lines) */
+  const spawnJob = async (bin, args, ctx, { stdin = null, stdoutTo = null, cwd, onProgress = null } = {}) => {
     if (ctx.gone) throw new Gone();
     await take();
     try {
       if (ctx.gone) throw new Gone();
       return await new Promise((ok) => {
-        const p = spawn(bin, args, { cwd: cwd || os.tmpdir(), stdio: [stdin ? 'pipe' : 'ignore', stdoutTo ? 'pipe' : 'ignore', 'pipe'], env: { PATH: '/usr/bin:/bin', LANG: 'C' } });
+        const p = spawn(bin, args, { cwd: cwd || os.tmpdir(), stdio: [stdin ? 'pipe' : 'ignore', stdoutTo ? 'pipe' : 'ignore', 'pipe', ...(onProgress ? ['pipe'] : [])], env: { PATH: '/usr/bin:/bin', LANG: 'C' } });
         ctx.procs.add(p);
+        if (onProgress) {
+          let buf = '';
+          p.stdio[3].setEncoding('utf8');
+          p.stdio[3].on('data', (d) => {
+            buf += d;
+            const ls = buf.split('\n'); buf = ls.pop();
+            for (const l of ls) { const m = /^frame=(\d+)/.exec(l); if (m) onProgress(Number(m[1])); }
+          });
+          p.stdio[3].on('error', () => {});
+        }
         let err = '', done = false;
         const end = (r) => { if (done) return; done = true; ctx.procs.delete(p); ok(r); };
         p.stderr.on('data', (d) => { if (err.length < 1 << 22) err += d; });
@@ -370,7 +384,8 @@ export function mediaJobs({ ffmpeg, ffprobe, shared }) {
         return true;
       }
       const out = path.join(tmp, `out.${job.out.ext}`);
-      const r = await spawnJob(job.bin, [...job.args, out], ctx, { stdin: job.upload ? req : null, cwd: tmp });
+      const onProgress = job.progress ? (n) => { if (res.logProgress) res.logProgress(n, job.progress); } : null;
+      const r = await spawnJob(job.bin, [...job.args, out], ctx, { stdin: job.upload ? req : null, cwd: tmp, onProgress });
       if (r.code !== 0 || !fs.existsSync(out)) throw Object.assign(new Error(`ffmpeg failed: ${r.err.trim().split('\n').pop() || r.code}`.slice(0, 300)), { status: 400 });
       await streamFile(res, out);
       return true;

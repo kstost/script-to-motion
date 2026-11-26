@@ -33,7 +33,7 @@ import vm from 'node:vm';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { launch, openPage, parseArgs } from './lib/browser.mjs';
 import { recordGenerated } from './lib/generated.mjs';
-import { hostFfmpeg, sharedRel, hostJob } from './lib/hostjobs.mjs';
+import { hostFfmpeg, sharedRel, hostJob, reportResults } from './lib/hostjobs.mjs';
 
 const opt = parseArgs();
 const dir = path.resolve(opt._[0] || '.');
@@ -218,6 +218,7 @@ if (ffHost) {
   const p = { raw: { rate: SR, channels: CH }, filters: ['dub-compressor', { volumeDb: +(LUFS - measI).toFixed(2) }, { limit: LIMIT }],
     t: +info.dur.toFixed(3), format: 'wav-s16', rate: SR };
   fs.writeFileSync(OUT, (await hostJob(ffHost, 'audio-out', p, fs.readFileSync(mixFile))).body);
+  await reportResults(ffHost, [OUT]);                    // (the host server's log names it)
 } else {
   execFileSync('ffmpeg', ['-v', 'error', '-y', ...raw, '-af', MASTER, '-t', info.dur.toFixed(3), '-c:a', 'pcm_s16le', '-ar', String(SR), OUT]);
 }

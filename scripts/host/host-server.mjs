@@ -16,7 +16,7 @@
  *   shared: the host folders the container mounts (Docker's file sharing). The container's tools open the video's
  *   page from the host's copy of the files, so they must know where a container folder lives here.
  *
- * One port, five things on it:
+ * One port, six things on it:
  *   GET /config     { playwright, ws, shared: [{ host, token }], ffmpeg, media, ffprobe, encoders, blender, blenderWhy }
  *                   — at start a token file (.host-server-token,
  *                   a random id) is written into each shared folder; the container finds which of its own folders holds
@@ -30,6 +30,7 @@
  *   POST /ffmpeg/<job>  the host's ffmpeg for everything else the tools do with sound and video (decode, loudness,
  *                   mastering, MP3, probe, footage stills, playback copies, render.py's chunk encoding and joining):
  *                   a fixed set of jobs, every value checked, the result streamed back — media.mjs.
+ *   POST /result    a tool's report of the files it made, logged with their full path here (nothing else is done)
  *   POST /blender/run  an asset script (assets3d/<name>.py of a project) in a fresh background Blender inside a very
  *                   conservative sandbox: no network, no program but Blender, writes only the project's assets3d/ and
  *                   screenshots/blender/; the GPU (Metal) when blender-measure.mjs measured what it needs on this Mac
@@ -41,8 +42,8 @@
  * the server stops before touching anything), then Chrome starts, then the token files are written (each to a temporary
  * name, then renamed: a reader sees the old file or the new one, never half of one).
  *
- * The terminal it runs in logs each job (▶ when its request is read, then ✓ / ✖ with the reason / ■ when the tool went
- * away, and the time), each browser connection (opened, closed) and each refused request — with the tool that asked
+ * The terminal it runs in logs each job (▶ when its request is read, … at every percent of a chunk's encoding, then ✓ /
+ * ✖ with the reason / ■ when the tool went away, and the time), each browser connection (opened, closed) and each refused request — with the tool that asked
  * (its X-Motion-Tool header: render.py, snapshot.mjs … and the folder it works on). Files show as paths relative to
  * the shared folder; no file's or script's content is logged; values a tool sent are cleaned of control characters.
  *
@@ -137,13 +138,28 @@ const filesOf = (o, out = []) => {
 /** a job's two lines: ▶ when its request has been read (res.logStart, called by video/media/blender.mjs), then ✓ or ✖
  *  with the result and the time when the answer has gone (or ■ when the tool went away first) */
 function logJob(req, res, kind, pathname) {
-  const id = ++seq, t0 = Date.now(), tool = toolOf(req);
-  let what = pathname, why = null;
+  const id = ++seq, tool = toolOf(req);
+  let t0 = Date.now(), what = pathname, why = null;
+  res.logBegin = () => { t0 = Date.now(); };          // its turn came (the queues): the time counts from here
   res.logStart = (name, head) => {
     const fl = filesOf(head);
     const proj = head && typeof head.project === 'string' ? `${head.project}/${head.script}` : '';
     what = clean([name, proj, ...fl.slice(0, 3), fl.length > 3 ? `+${fl.length - 3} more` : ''].filter(Boolean).join(' '), 200);
     say(kind, `▶ #${id} ${what}${tool}`);
+  };
+  // a long job that reports its progress (media.mjs encode-video: ffmpeg's frame count against the chunk's frames):
+  // a line at every percent of the way (the user's choice), with the frames a second since its first report and the
+  // time left at that pace
+  let pct = 0, first = null;
+  res.logProgress = (n, total) => {
+    const now = Date.now();
+    if (!first) first = { n, t: now };
+    const k = Math.min(99, Math.floor((100 * n) / total));
+    if (k <= pct) return;
+    pct = k;
+    const fps = now > first.t ? ((n - first.n) * 1000) / (now - first.t) : 0;
+    const pace = fps > 0 ? ` · ${fps.toFixed(1)} fps · about ${took(((total - n) / fps) * 1000)} left` : '';
+    say(kind, `… #${id} ${what} — ${k}% (${n}/${total} frames) · ${took(now - t0)}${pace}${tool}`);
   };
   const end0 = res.end;
   res.end = function (chunk, ...rest) {              // a refusal's own message, for the log
@@ -156,6 +172,77 @@ function logJob(req, res, kind, pathname) {
     else if (res.statusCode < 400) say(kind, `✓ #${id} ${what} — ok${res.logNote ? ` · ${clean(res.logNote, 80)}` : ''} · ${ms}${tool}`);
     else say(kind, `✖ #${id} ${what} — ${res.statusCode}${why ? ` ${clean(why, 200)}` : ''} · ${ms}${tool}`);
   });
+  return id;
+}
+
+// ---------- the queues: one browser session at a time and one ffmpeg job at a time, each in arrival order ----------
+// (the user's choice: requests that arrive together wait their turn, first come first served, instead of running side by
+// side). Two queues, not one: an MP4 chunk streams its frames from its browser session into its encode job as they are
+// drawn, so the two must run together — in one queue the encode would wait for its own browser and neither would end.
+// Nothing else in a tool asks for a second job of the same kind while it holds one (render.py's other ffmpeg jobs run
+// after its chunks). Blender runs one at a time in blender.mjs.
+function lane() {
+  let tail = Promise.resolve(), waiting = 0, busy = false;
+  return {
+    /** wait for this request's turn — onWait(ahead) first, when there are requests ahead of it → release() */
+    async enter(onWait) {
+      const ahead = waiting + (busy ? 1 : 0);
+      if (ahead && onWait) onWait(ahead);
+      waiting++;
+      let free;
+      const mine = new Promise((r) => { free = r; });
+      const prev = tail;
+      tail = prev.then(() => mine);
+      await prev;
+      waiting--;
+      busy = true;
+      let done = false;
+      return () => { if (done) return; done = true; busy = false; free(); };
+    },
+  };
+}
+const lanes = { browser: lane(), ffmpeg: lane() };
+
+/** POST /result { files: [{ share, file }] } — a tool's report of the files it made (render.py's sheets and movie, …),
+ *  logged with their full path here. It only logs: nothing is read but each file's status. Each path is checked like a
+ *  job's: relative to a shared folder (no leading /, backslash, control character, empty, "." or ".." segment), its real
+ *  path inside that folder, a regular file — or a folder (stills.mjs: one per clip), logged with how many files it holds */
+async function results(req, res) {
+  const answer = (status, obj) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  if (req.method !== 'POST') return answer(405, { error: 'POST' });
+  if (!/^application\/json(\s*;|$)/i.test(req.headers['content-type'] || '')) return answer(415, { error: 'application/json' });
+  let body = '', size = 0;
+  req.setEncoding('utf8');
+  for await (const chunk of req) {
+    size += Buffer.byteLength(chunk);
+    if (size > 1 << 16) { res.setHeader('connection', 'close'); answer(413, { error: 'a body of at most 64 kB' }); req.destroy(); return; }
+    body += chunk;
+  }
+  let files;
+  try { files = JSON.parse(body).files; } catch { return answer(400, { error: 'JSON' }); }
+  if (!Array.isArray(files) || files.length > 1000) return answer(400, { error: 'files: a list of at most 1000' });
+  const tool = toolOf(req);
+  let n = 0;
+  for (const f of files) {
+    const rel = f && typeof f.file === 'string' ? f.file : '';
+    const i = f && f.share !== undefined ? f.share : realShared.length === 1 ? 0 : -1;
+    const parts = rel.split('/');
+    let why = null, real = null, st = null;
+    if (!Number.isInteger(i) || i < 0 || i >= realShared.length) why = 'share: the index of a shared folder';
+    else if (!rel || rel.startsWith('/') || /[\\\u0000-\u001f\u007f]/.test(rel) || parts.some((q) => q === '' || q === '.' || q === '..')) why = 'not a plain path relative to the shared folder';
+    else {
+      try { real = fs.realpathSync(path.join(realShared[i], ...parts)); st = fs.statSync(real); } catch { why = 'not found'; }
+      if (!why && !(real.startsWith(realShared[i] + path.sep))) why = 'outside the shared folder';
+      else if (!why && !st.isFile() && !st.isDirectory()) why = 'not a file or a folder';
+    }
+    if (why) say('result', `✖ ${clean(rel, 200)} — ${why}${tool}`);
+    else if (st.isDirectory()) {
+      let k = 0;
+      try { k = fs.readdirSync(real, { withFileTypes: true }).filter((e) => e.isFile()).length; } catch { /* unreadable: 0 */ }
+      say('result', `✓ ${clean(real, 400)}/ (${k} files)${tool}`); n++;
+    } else { say('result', `✓ ${clean(real, 400)} (${mb(st.size)})${tool}`); n++; }
+  }
+  answer(200, { logged: n });
 }
 
 let innerPort = null;          // the Playwright server inside, once Chrome is up
@@ -164,7 +251,16 @@ const front = http.createServer(async (req, res) => {
   if (!allowed(req)) { say('refused', `✖ ${clean(req.method, 10)} ${clean(req.url, 120)} — Host "${clean(req.headers.host || '', 80)}" is not this machine's own name`); res.writeHead(403).end(); return; }
   const { pathname } = new URL(req.url, 'http://localhost');
   const kind = pathname.startsWith('/ffmpeg/') ? 'ffmpeg' : pathname.startsWith('/video/') ? 'video' : pathname.startsWith('/blender/') ? 'blender' : null;
-  if (kind) logJob(req, res, kind, pathname);
+  if (kind) {
+    const id = logJob(req, res, kind, pathname);
+    if (kind !== 'blender') {                        // the host's ffmpeg: one job at a time, in arrival order
+      const release = await lanes.ffmpeg.enter((ahead) => say(kind, `⋯ #${id} ${pathname} — waiting its turn (${ahead} ahead)${toolOf(req)}`));
+      if (req.socket.destroyed) { release(); return; }   // gone while it waited
+      res.on('close', release);
+      res.logBegin();
+    }
+  }
+  if (pathname === '/result') { try { await results(req, res); } catch { if (!res.headersSent) res.writeHead(500); res.end(); } return; }
   if (req.method === 'GET' && pathname === '/config') {
     if (innerPort === null) { res.writeHead(503).end(); return; }
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -180,13 +276,18 @@ const front = http.createServer(async (req, res) => {
 // no time limit on a request: an encode streams its frames up for as long as the chunk takes to draw, and a job runs as
 // long as its work does (Node's default would cut a request after 5 minutes). A client that goes away stops its job.
 front.requestTimeout = 0;
-front.on('upgrade', (req, socket, head) => {
+front.on('upgrade', async (req, socket, head) => {
   if (!allowed(req) || new URL(req.url, 'http://localhost').pathname !== '/pw' || innerPort === null) {
     if (!allowed(req)) say('refused', `✖ browser connection — Host "${clean(req.headers.host || '', 80)}" is not this machine's own name`);
     socket.end(`HTTP/1.1 ${innerPort === null ? '503 Service Unavailable' : '403 Forbidden'}\r\n\r\n`);
     return;
   }
-  const id = ++seq, t0 = Date.now(), tool = toolOf(req);
+  const id = ++seq, tool = toolOf(req);
+  // one browser session at a time, in arrival order (the queues above); the tool's connect waits until then
+  const release = await lanes.browser.enter((ahead) => say('browser', `⋯ #${id} waiting its turn (${ahead} ahead)${tool}`));
+  if (socket.destroyed) { release(); say('browser', `■ #${id} gone before its turn${tool}`); return; }
+  socket.once('close', release);
+  const t0 = Date.now();
   // sent: the tool's commands to the browser · received: what the browser sent back (mostly the pictures it drew). (The
   // words stay clear of the browser's own name: a line naming it before a tool's options reads to the look guard as
   // a screenshot command when it is handled in a shell.)

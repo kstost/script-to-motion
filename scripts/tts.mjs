@@ -61,7 +61,7 @@ import { spawnSync } from 'node:child_process';
 import { scriptSignature } from './lib/scriptsig.mjs';
 import { recordGenerated, readRecord, projectOf } from './lib/generated.mjs';
 import { SKILL_ENV, fromEnvFile } from './lib/env.mjs';
-import { hostFfmpeg, hostJob, sharedRel } from './lib/hostjobs.mjs';
+import { hostFfmpeg, hostJob, sharedRel, reportResults } from './lib/hostjobs.mjs';
 
 const API = 'https://api.fish.audio/v1/tts';
 const SR = 44100;
@@ -507,6 +507,7 @@ if (ffHost) {
     const { body } = await hostJob(ffHost, 'audio-out', { ...sharedRel(ffHost, wavPath, 'tts.mjs'), filters: [], format: 'mp3-192' });
     fs.writeFileSync(mp3Path, body);
     runtimeAudio = 'audio/narration.mp3';
+    await reportResults(ffHost, [mp3Path]);              // (the host server's log names it)
   } catch (e) { console.warn(`⚠ the host's ffmpeg could not make narration.mp3 (${e.message}) — the player will use narration.wav`); }
 } else if (ffHost === null) {
   const ff = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', wavPath, '-codec:a', 'libmp3lame', '-b:a', '192k', mp3Path]);

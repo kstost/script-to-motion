@@ -593,9 +593,9 @@ def host_media():
     return h
 
 
-def host_file(p):
-    """a file here as the host server takes it: { share, file } — `file` relative to the shared folder that holds it
-    (the remote setup's [here, there] pairs, then the server's own list of shared folders). Stops when it is in none"""
+def _host_rel(p):
+    """{ share, file } for a file here — `file` relative to the shared folder that holds it (the remote setup's
+    [here, there] pairs, then the server's own list of shared folders) — or None when it is in none"""
     h = host_conf()
     p = Path(p).resolve()
     shares = [str(s.get('host', '')).rstrip('/') for s in h['conf'].get('shared') or []]
@@ -606,7 +606,29 @@ def host_file(p):
             for i, s in enumerate(shares):
                 if s and full.startswith(s + '/'):
                     return {'share': i, 'file': full[len(s) + 1:]}
-    host_stop(f'{p} 는 호스트가 공유하는 폴더 밖에 있어 호스트가 읽을 수 없습니다')
+    return None
+
+
+def host_file(p):
+    """a file here as the host server takes it: { share, file } (_host_rel). Stops when it is in no shared folder"""
+    f = _host_rel(p)
+    if f is None:
+        host_stop(f'{Path(p).resolve()} 는 호스트가 공유하는 폴더 밖에 있어 호스트가 읽을 수 없습니다')
+    return f
+
+
+def host_results(paths):
+    """in a container: tell the host server which files this run made (the sheets, the movie), so its log names each by
+    its full path on the host. A report for the log only — it never stops or fails the run (an older server, a file in
+    no shared folder: nothing is said)"""
+    if not IN_CONTAINER or not paths:
+        return
+    try:
+        files = [f for f in (_host_rel(p) for p in paths) if f]
+        if files:
+            host_call(host_conf()['url'], '/result', {'files': files})
+    except (Exception, SystemExit):
+        pass
 
 
 def host_base():
@@ -1375,7 +1397,8 @@ def chunk_once(job):
             flog = open(out + '.log', 'w+b')
             if IN_CONTAINER:                            # the host's ffmpeg (the frames stream up as they are drawn)
                 ff = HostEncode(dict(encoder=o['encoder'], codec=o['codec'], quality=o['quality'], fps=o['fps'], pixels=o['pixels'],
-                                     size=list(o['out_size']) if o['out_size'] else None, png=bool(o['png'])), tmp)
+                                     size=list(o['out_size']) if o['out_size'] else None, png=bool(o['png']),
+                                     frames=n1 - n0), tmp)     # (frames: the host's log shows how far the chunk is)
             else:
                 ff = subprocess.Popen(ff_args(o['encoder'], o['codec'], o['pixels'], o['quality'], o['fps'], o['png'], tmp, o['out_size']),
                                       stdin=subprocess.PIPE, stderr=flog, start_new_session=True)
@@ -1957,6 +1980,7 @@ def screenshots(o, data, opts, frames, tag, what, jobs, size, outdir, own_dir=Tr
     if not own_dir:                                      # (--out: what a later --clear may remove)
         note_sheets(outdir, [outdir / n for n in names], str(ROOT))
     shutil.rmtree(work, ignore_errors=True)
+    host_results([outdir / n for n in names])           # (the host server's log names them)
     if QUIET:                                           # the whole output: each sheet's full path, one per line
         for n in names:
             print(str((outdir / n).resolve()), flush=True)
@@ -2313,6 +2337,7 @@ def video_sheets(o, src):
         note_sheets(outdir, paths, str(src))
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    host_results(paths)                                 # (the host server's log names them)
     if QUIET:                                           # the whole output: each sheet's full path, one per line
         for p in paths:
             print(str(p.resolve()), flush=True)
@@ -2789,6 +2814,7 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
             work.parent.rmdir()
         except OSError:
             pass
+    host_results([out])                                # (the host server's log names it)
     say(f'완성: {out} · {(f1 - f0) / fps:.1f}초 · {size} · {sound} · 걸린 시간 {(time.time() - t0) / 60:.1f}분')
 
 

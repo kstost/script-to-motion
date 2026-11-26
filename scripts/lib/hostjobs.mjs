@@ -7,11 +7,11 @@ import { remoteConfig, hostPath, REMOTE_CONFIG, inContainer, HOST_START as START
 
 export { inContainer };
 
-function call(u, pathname, { json, upload, method } = {}) {
+function call(u, pathname, { json, upload, method, type = 'application/x-host-job' } = {}) {
   return new Promise((ok, bad) => {
     const job = json !== undefined;
     const r = http.request({ host: u.hostname, port: u.port || 80, path: pathname, method: method || (job ? 'POST' : 'GET'),
-      headers: { host: 'localhost', ...TOOL_HEADER, ...(job ? { 'content-type': 'application/x-host-job' } : {}) } }, (res) => {
+      headers: { host: 'localhost', ...TOOL_HEADER, ...(job ? { 'content-type': type } : {}) } }, (res) => {
       const chunks = [];
       res.on('data', (d) => chunks.push(d));
       res.on('error', bad);
@@ -55,12 +55,27 @@ export async function hostFfmpeg(tool, { optional = false } = {}) {
 }
 
 /** a file here → { share, file } as the host server takes it (relative to its shared folder); stops if it is in none */
-export function sharedRel(host, file, tool) {
+/** { share, file } of a file here as the host server takes it — or null when it is in no folder the host shares */
+function relOrNull(host, file) {
   const abs = path.resolve(file);
   const there = hostPath(abs, host.cfg);
   const i = there ? (host.conf.shared || []).findIndex((s) => there === s.host || there.startsWith(String(s.host).replace(/\/$/, '') + '/')) : -1;
-  if (i < 0) { console.error(`✖ ${tool}: ${abs} is in no folder the host shares — the host's ffmpeg can't read it`); process.exit(5); }
-  return { share: i, file: there.slice(String(host.conf.shared[i].host).replace(/\/$/, '').length + 1) };
+  return i < 0 ? null : { share: i, file: there.slice(String(host.conf.shared[i].host).replace(/\/$/, '').length + 1) };
+}
+export function sharedRel(host, file, tool) {
+  const r = relOrNull(host, file);
+  if (!r) { console.error(`✖ ${tool}: ${path.resolve(file)} is in no folder the host shares — the host's ffmpeg can't read it`); process.exit(5); }
+  return r;
+}
+/** tell the host server which files this tool made (an MP3, a mastered mix, stills, a playback copy), so its log names
+ *  each by its full path on the host. A report for the log only: it never fails the tool (an older server, a file in
+ *  no shared folder — nothing is said) */
+export async function reportResults(host, files) {
+  if (!host || !files || !files.length) return;
+  try {
+    const list = files.map((f) => relOrNull(host, f)).filter(Boolean);
+    if (list.length) await call(host.u, '/result', { json: { files: list }, type: 'application/json' });
+  } catch { /* the log just doesn't name them */ }
 }
 
 /** POST /ffmpeg/<job> → { body: Buffer, headers } (throws with the server's message) */

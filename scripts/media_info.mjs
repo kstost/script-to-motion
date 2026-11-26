@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { parseArgs } from './lib/browser.mjs';
-import { hostFfmpeg, hostJob, sharedRel } from './lib/hostjobs.mjs';
+import { hostFfmpeg, hostJob, sharedRel, reportResults } from './lib/hostjobs.mjs';
 
 const opt = parseArgs();
 const [d, key, master] = opt._;
@@ -52,6 +52,7 @@ if (opt.copy) {
         '-f', 'mp4', part], { stdio: ['ignore', 'inherit', 'inherit'] });
     }
     fs.renameSync(part, out);
+    if (ffHost) await reportResults(ffHost, [out]);      // (the host server's log names it)
   } catch (e) {
     fs.rmSync(part, { recursive: true, force: true });
     console.error(`✖ the playback copy failed (ffmpeg, see above) — ${file} not written`);
