@@ -406,6 +406,9 @@ const ARGS = [
   // drawing never slows down: not when the window is covered, minimised or in the background
   '--disable-gpu-vsync', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
   '--disable-backgrounding-occluded-windows', '--autoplay-policy=no-user-gesture-required',
+  // newer Chrome copies its own app into the user's code-sign folder (…/X/com.google.Chrome.code_sign_clone) at launch;
+  // the sandbox keeps that folder closed, so the copy is turned off instead of opening the folder
+  '--disable-features=MacAppCodeSignClone',
 ];
 const soft = (gl) => /swiftshader/i.test(gl || '');
 const firstLines = (e) => String(e.message || e).split('\n').map((l) => l.trim()).filter((l) => l && !/^=+$/.test(l)).slice(0, 6).join(' | ');
