@@ -45,8 +45,8 @@ const die = (m, code = 1) => { console.error('✖ ' + m); process.exit(code); };
 // ---------- Blender on the host (Docker on a Mac): the host server runs each script in a fresh, sandboxed Blender ----
 // When the host server (setup_browser.mjs --remote) says it has Blender, `run` goes there: POST /blender/run with the
 // project and the script as paths relative to the shared folder — the server checks them and runs only
-// <project>/assets3d/<name>.py, in background mode, with no network, no GPU, writing only assets3d/ and
-// screenshots/blender/ (scripts/host/blender.mjs). There is no Blender session there: start/stop/call don't apply.
+// <project>/assets3d/<name>.py, in background mode, with no network, writing only assets3d/ and screenshots/blender/,
+// on the Mac's GPU (Metal) when the host measured what that needs (scripts/host/blender.mjs, blender-measure.mjs). There is no Blender session there: start/stop/call don't apply.
 const hostCall = (u, pathname, body) => new Promise((ok, bad) => {
   const data = body === undefined ? null : JSON.stringify(body);
   const r = http.request({ host: u.hostname, port: u.port || 80, path: pathname, method: data ? 'POST' : 'GET',
@@ -90,15 +90,20 @@ async function hostRun(file) {
   if (share < 0) die(`the host server shares no ${there}`);
   const body = { project: path.relative(pair[0], root).split(path.sep).join('/'), share, script: scriptRel, prelude: !!opt.prelude };
   if (typeof opt.blend === 'string') body.blend = path.relative(root, path.resolve(opt.blend)).split(path.sep).join('/');
-  console.log(`Blender ${HOST.conf.blender} on the host, in its sandbox (no network, no GPU; writes only assets3d/ and screenshots/blender/) …`);
+  console.log(`Blender ${HOST.conf.blender} on the host, in its sandbox (${HOST.conf.blenderDevice === 'METAL' ? "Cycles on the GPU (Metal) — the first GPU render after an install or update compiles the kernels, minutes" : 'Cycles on the CPU'}; no network; writes only assets3d/, screenshots/blender/ and its GPU caches on the host) …`);
   let r;
   try { r = await hostCall(HOST.u, '/blender/run', body); } catch (e) { die(`the host server: ${e.message}`); }
   if (r.stdout && r.stdout.trim()) console.log('stdout:\n' + r.stdout.trim().split('\n').slice(-15).map((l) => '  ' + l).join('\n'));
   if (r.code !== 0) console.log(`✖ Blender exited ${r.code}:\n` + (r.stderr || '').trim().split('\n').slice(-12).join('\n'));
   console.log('result: ' + JSON.stringify(r.result, null, 2));
+  // Blender itself is refused a few lookups on every run and goes on (a time zone file, a disk-space query…): listed
+  // only when the run failed, where one of them may be the cause
   if (r.denied && r.denied.length) {
-    console.log(`the sandbox refused ${r.denied.length} thing(s) — an asset script may touch only its project (writing assets3d/ and screenshots/blender/):`);
-    for (const d of r.denied.slice(0, 12)) console.log('  ' + d);
+    if (r.code === 0) console.log(`(the sandbox refused ${r.denied.length} lookup(s) on the way and the run went on — listed only when a run fails)`);
+    else {
+      console.log(`the sandbox refused ${r.denied.length} thing(s) — an asset script may touch only its project (writing assets3d/ and screenshots/blender/):`);
+      for (const d of r.denied.slice(0, 12)) console.log('  ' + d);
+    }
   }
   return r.code === 0;
 }

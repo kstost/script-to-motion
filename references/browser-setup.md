@@ -117,7 +117,8 @@ Nothing is written outside the user's cache unless `--system` is used.
     snapshot, a video file's sheet and ten frame requests at once).
   - **Blender**: with `"blender"` in config.json the host server also runs asset scripts in a fresh Blender, always
     inside a very conservative sandbox (blender-mcp.md §10b); the sandbox is checked at the server's start and Blender
-    jobs stay off unless it holds. Installing Blender on the Mac for it (no MCP add-on there): `scripts/host/BLENDER.md`.
+    jobs stay off unless it holds. Installing Blender on the Mac for it (no MCP add-on there) and measuring what its sandbox needs for the GPU
+    (`blender-measure.mjs`): `scripts/host/BLENDER.md`.
   It listens on the host's loopback only (`host.docker.internal` reaches it) and, like Playwright's own server, answers
   only a loopback `Host` header (the tools send one; a web page can't). Its `playwright-core` must share the minor
   version of `scripts/package.json` and of render.py's Python Playwright.

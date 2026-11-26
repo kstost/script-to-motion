@@ -30,6 +30,7 @@ const dest = path.resolve(arg('--dir') || (process.platform === 'darwin'
   : path.join(os.homedir(), '.local', 'share', 'script-to-motion', 'host')));
 const FILES = [
   ['host-server.mjs', 'host-server.mjs'], ['video.mjs', 'video.mjs'], ['media.mjs', 'media.mjs'], ['blender.mjs', 'blender.mjs'],
+  ['blender-measure.mjs', 'blender-measure.mjs'],
   ['package.json', 'package.json'], ['package-lock.json', 'package-lock.json'], ['config.example.json', 'config.example.json'],
   [path.join('..', 'blender', 'prelude.py'), path.join('blender', 'prelude.py')],
 ];

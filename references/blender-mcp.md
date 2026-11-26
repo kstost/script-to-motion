@@ -336,9 +336,23 @@ script there: `POST /blender/run` with the project and `assets3d/<name>.py` as p
 - Each run is a fresh Blender in background mode (`-b --factory-startup`) that runs the one script and exits, one at a
   time. There is no session: `start`, `stop`, `call`, `tools` don't apply; put what you need into `result`.
 - It runs inside a very conservative macOS sandbox (`sandbox-exec`, scripts/host/blender.mjs): deny by default; it
-  may run only the Blender binary; read only Blender's app, the system libraries, the project and its own temporary
-  folder; write only the project's `assets3d/` and `screenshots/blender/` and that temporary folder; no network, no
-  GPU (Cycles on the CPU — still native, without Rosetta). What the sandbox refused comes back as `denied`.
+  may run only the Blender binary; read only Blender's app, the system libraries, the project, its own temporary
+  folder and the root folder's entry list (dyld needs it at start); ask about its own process only; write no sysctl
+  but hw.* (USD's cache-line query) — write only the project's `assets3d/` and `screenshots/blender/`, that temporary
+  folder and Cycles' GPU kernel cache (`~/Library/Caches/script-to-motion/blender`, XDG_CACHE_HOME: compiling the
+  kernels takes minutes, so only the first GPU render after an install or update compiles them, later ones load them;
+  it may not overlap a shared folder, the server never reads it, deleting it is safe; Metal saves a kernel by handing
+  macOS's shader compiler access to the file — file-issue-extension, allowed for that cache, for Blender's own Metal
+  caches and, read-only, for Blender's app) — and Blender's own Metal shader cache, <user cache dir>/<bundle id>, read
+  and written (Metal caches only where it may write: 13.9 s a run closed, 1.5 s open on an M3 Pro). That folder is the
+  one a Blender opened by hand uses too, so on that Mac Blender is not opened by hand, or the folder is deleted first
+  (scripts/host/BLENDER.md); no network. What else Blender needs on that Mac to start Python and render on the GPU is measured there by
+  `scripts/host/blender-measure.mjs` (the system log names only some of what a sandbox refuses, so it is found by trying: the
+  smallest set of named mach services, IOKit classes, sysctls and folders with which a test scene renders on Metal,
+  exports a GLB and saves a .blend) and kept in `blender-grants.json` next to the installed server; never network,
+  another program, the home folder's list, the shared folders or writes outside the user's own cache/temp folders.
+  With it, Cycles renders on the Mac's GPU (`--cycles-device METAL`; `/config` `blenderDevice`), else on the CPU (still
+  native, without Rosetta). What the sandbox refused comes back as `denied` where the macOS logs it.
 - At start the server runs a probe in the sandbox and takes Blender jobs only if it holds: the probe must be able to
   write its own `assets3d/` and be refused writing elsewhere, listing the home folder, connecting to the network and
   starting another program. `sandbox-exec` is deprecated by Apple (still working, widely used, undocumented rules): if

@@ -31,8 +31,9 @@
  *                   mastering, MP3, probe, footage stills, playback copies, render.py's chunk encoding and joining):
  *                   a fixed set of jobs, every value checked, the result streamed back — media.mjs.
  *   POST /blender/run  an asset script (assets3d/<name>.py of a project) in a fresh background Blender inside a very
- *                   conservative sandbox: no network, no GPU, no program but Blender, writes only the project's
- *                   assets3d/ and screenshots/blender/ — blender.mjs. config.json "blender" names the binary.
+ *                   conservative sandbox: no network, no program but Blender, writes only the project's assets3d/ and
+ *                   screenshots/blender/; the GPU (Metal) when blender-measure.mjs measured what it needs on this Mac
+ *                   (blender-grants.json) — blender.mjs. config.json "blender" names the binary.
  * Everything answers only requests whose Host names a loopback address (localhost / 127.0.0.1 / [::1]) — Playwright's
  * own rule against DNS rebinding: a web page can't make a browser send such a Host for another site, a tool can.
  *
@@ -52,7 +53,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { findFfmpeg, videoJobs } from './video.mjs';
-import { findBlender, blenderJobs } from './blender.mjs';
+import { findBlender, blenderJobs, loadGrants, KERNEL_CACHE } from './blender.mjs';
 import { mediaJobs } from './media.mjs';
 import { spawnSync } from 'node:child_process';
 
@@ -90,7 +91,9 @@ const encoders = ffmpeg ? ENCODERS.filter((e) => new RegExp(`^\\s*V?A?[.A-Z]{5,6
   spawnSync(ffmpeg, ['-hide_banner', '-encoders'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } }).stdout || '')) : [];
 let blender = null, blenderProblem = null;   // a Blender that can't be used turns Blender jobs off — the server still starts
 try { blender = findBlender(cfg.blender); } catch (e) { blenderProblem = e.message; }
-const blend = blenderJobs({ blender, shared, skillDir: here, probePort: port });
+// what Blender needs on this Mac beyond the base sandbox, measured here by blender-measure.mjs (blender-grants.json)
+const grants = blender ? loadGrants(here, blender) : { rules: [], device: 'CPU' };
+const blend = blenderJobs({ blender, shared, skillDir: here, probePort: port, grants });
 let blenderCheck = { ok: false, why: 'not checked yet' };
 
 // ---------- the front: /config, /video/… and the WebSocket, on one port ----------
@@ -112,6 +115,7 @@ const front = http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ playwright: version, ws: '/pw', shared: tokens, ffmpeg: !!ffmpeg,
       blender: blend.enabled() ? blender.version : null, blenderWhy: blend.enabled() ? null : blenderCheck.why,
+      blenderDevice: blend.enabled() ? blend.device() : null,
       media: !!ffmpeg, ffprobe: !!ffprobe, encoders }));
     return;
   }
@@ -209,6 +213,7 @@ innerPort = Number(new URL(inner.wsEndpoint()).port);
 console.log(`host server: ws://127.0.0.1:${port}/pw · playwright-core ${version}${show ? ' · window shown' : ''}`);
 for (const d of shared) console.log(`  shared: ${d}`);
 console.log(`  ffmpeg: ${ffmpeg ? `${ffmpeg} · encoders: ${encoders.join(', ') || 'none of the ones the tools use'}${ffprobe ? '' : ' · no ffprobe'}` : 'none — install it: brew install ffmpeg (the tools in a container need it)'}`);
-console.log(`  blender: ${blenderCheck.ok ? `${blender.version} · sandbox checked and holding (no network, no GPU, no other program, writes only assets3d/ and screenshots/blender/)` : `off — ${blenderCheck.why}`}`);
+console.log(`  blender: ${blenderCheck.ok ? `${blender.version} · sandbox checked and holding · ${blend.device() === 'METAL' ? `GPU (Metal: ${(blenderCheck.metal || []).join(', ')})` : 'CPU'} · ${grants.rules.length} measured grant(s) (no network, no other program, writes only assets3d/, screenshots/blender/ and the GPU caches: ${KERNEL_CACHE}, Blender's Metal cache — don't open Blender by hand, BLENDER.md)` : `off — ${blenderCheck.why}`}`);
+if (!blenderCheck.ok && grants.problem) console.log(`  blender: ${grants.problem}`);
 if (blenderCheck.denied && blenderCheck.denied.length) console.log(`  the sandbox refused during the check: ${blenderCheck.denied.slice(0, 12).join(' | ')}`);
 console.log(`in the container, once: node <skill>/scripts/setup_browser.mjs --remote ws://host.docker.internal:${port}/pw`);
