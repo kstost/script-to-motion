@@ -146,22 +146,31 @@ export function probeFile(linkDir) {
 /** the proof, right after the start: none of the probe's ways may show its secret, every shared folder's token file
  *  must be read, and WebGL's renderer is read. `controls` ([{ file, expect?, label }]) are read first and only reported:
  *  they say, when the check fails, whether the browser reads files at all inside the sandbox (a system file outside
- *  the home folder, a file in the temporary folder). → { ok, leak, why, gl, trace } — leak: the secret was read (stop
- *  the server); trace: one line per file tried, with what came of it */
+ *  the home folder, a file in the temporary folder). Each file is opened in a page of its own (see read below).
+ *  → { ok, leak, why, gl, trace } — leak: the secret was read (stop the server); trace: one line per file tried, with
+ *  what came of it */
 export async function checkBrowser({ chromium, wsEndpoint, probe, tokens, controls = [] }) {
   let b;
   const trace = [];
   try {
     b = await chromium.connect(wsEndpoint);
-    const page = await b.newPage();
     let crashed = false;
-    page.on('crash', () => { crashed = true; });
+    // One page per file, closed after it. In one page shared by all, a refused file's error page
+    // (chrome-error://chromewebdata/) commits a moment after the refusal is reported, lands on the next file's
+    // navigation and breaks it ("interrupted by another navigation to chrome-error://chromewebdata/"): the token file
+    // read right after the refused secrets showed as unreadable though the browser had opened it.
+    // A page that can't even open (it crashes at once) throws out of read: the check ends with that reason.
     const read = async (file) => {
+      const page = await b.newPage();
+      let broke = false;
+      page.on('crash', () => { broke = true; crashed = true; });
       try {
         await page.goto(pathToFileURL(file).href);
         return { text: await page.evaluate(() => (document.body ? document.body.innerText : '')) };
       } catch (e) {                       // refused (ERR_ACCESS_DENIED, ERR_FILE_NOT_FOUND) or the page broke
-        return { err: (crashed ? 'the page crashed · ' : '') + String(e.message || e).split('\n')[0].replace(/^page\.\w+:\s*/, '').slice(0, 160) };
+        return { err: (broke ? 'the page crashed · ' : '') + String(e.message || e).split('\n')[0].replace(/^page\.\w+:\s*/, '').slice(0, 160) };
+      } finally {
+        await page.close().catch(() => {});
       }
     };
     const note = (label, file, r, want) => trace.push(`${label}: ${file} → ${r.err ? `not read (${r.err})`
@@ -178,11 +187,13 @@ export async function checkBrowser({ chromium, wsEndpoint, probe, tokens, contro
       note('the shared folder\'s token file (must be read)', f, r, token);
       if (!r.text || r.text.trim() !== token) return { ok: false, leak: false, why: crashed ? 'its pages crash inside the sandbox' : `it can't read the shared folder ${host}`, trace };
     }
-    const gl = await page.evaluate(() => {
+    const glPage = await b.newPage();
+    const gl = await glPage.evaluate(() => {
       const g = document.createElement('canvas').getContext('webgl2');
       const x = g && g.getExtension('WEBGL_debug_renderer_info');
       return g ? String(x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) : 'no WebGL2';
     }).catch(() => 'unknown');
+    await glPage.close().catch(() => {});
     return { ok: true, leak: false, gl, trace };
   } catch (e) {
     return { ok: false, leak: false, why: String(e.message || e).split('\n')[0], trace };
