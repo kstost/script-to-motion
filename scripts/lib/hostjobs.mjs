@@ -3,7 +3,7 @@
 // Outside a container (the tools run on the machine itself) ffmpeg runs here, as it always did.
 import path from 'node:path';
 import http from 'node:http';
-import { remoteConfig, hostPath, REMOTE_CONFIG, inContainer, HOST_START as START } from './browser.mjs';
+import { remoteConfig, hostPath, REMOTE_CONFIG, inContainer, HOST_START as START, TOOL_HEADER } from './browser.mjs';
 
 export { inContainer };
 
@@ -11,7 +11,7 @@ function call(u, pathname, { json, upload, method } = {}) {
   return new Promise((ok, bad) => {
     const job = json !== undefined;
     const r = http.request({ host: u.hostname, port: u.port || 80, path: pathname, method: method || (job ? 'POST' : 'GET'),
-      headers: { host: 'localhost', ...(job ? { 'content-type': 'application/x-host-job' } : {}) } }, (res) => {
+      headers: { host: 'localhost', ...TOOL_HEADER, ...(job ? { 'content-type': 'application/x-host-job' } : {}) } }, (res) => {
       const chunks = [];
       res.on('data', (d) => chunks.push(d));
       res.on('error', bad);

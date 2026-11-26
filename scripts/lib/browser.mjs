@@ -107,8 +107,15 @@ export async function hostBrowser(file, chromium) {
  *  localhost / 127.0.0.1 / [::1] (its DNS-rebinding check, any port); one bound elsewhere accepts any — so the header
  *  `localhost` always passes, whatever address this machine reaches the host by */
 export async function connectHost(cfg, chromium) {
-  return chromium.connect(cfg.ws, { headers: { host: 'localhost' } });
+  return chromium.connect(cfg.ws, { headers: { host: 'localhost', ...TOOL_HEADER } });
 }
+/** the header the host server's log names a run by: the tool and the folder it works on (its first argument that is
+ *  not an option), percent-encoded — a header carries ASCII only */
+export const TOOL_HEADER = (() => {
+  const tool = path.basename(process.argv[1] || 'node');
+  const arg = process.argv.slice(2).find((a) => !a.startsWith('-'));
+  return { 'x-motion-tool': encodeURIComponent(arg ? `${tool} ${path.basename(path.resolve(arg))}` : tool) };
+})();
 export const GL_PROBE = () => {
   const g = document.createElement('canvas').getContext('webgl2');
   if (!g) return 'no WebGL2';

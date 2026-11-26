@@ -264,6 +264,7 @@ export function videoJobs({ ffmpeg, shared }) {
     }
     let data;
     try { data = JSON.parse(body); } catch { send(400, { error: 'JSON' }); return true; }
+    if (res.logStart) res.logStart(pathname.split('/').pop(), data);   // the server's log (host-server.mjs)
     try {
       if (pathname === '/video/report') { send(200, await report(data, ctx)); return true; }
       const made = await frames(data, ctx);

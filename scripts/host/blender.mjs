@@ -442,11 +442,15 @@ export function blenderJobs({ blender, shared, skillDir, probePort, grants = { r
     }
     let data;
     try { data = JSON.parse(body); } catch { send(400, { error: 'JSON' }); return true; }
+    if (res.logStart) res.logStart('', data);      // the server's log (host-server.mjs)
     let plan;
     try { plan = validate(data); } catch (e) { send(e.status || 500, { error: e.status ? e.message : 'bad request' }); return true; }
     const mine = busy.then(() => (ctx.gone ? null : run(plan, ctx)));
     busy = mine.catch(() => {});
-    try { const r = await mine; if (r) send(200, r); } catch (e) { send(e.status || 500, { error: e.status ? e.message : 'Blender failed to start' }); }
+    try {
+      const r = await mine;
+      if (r) { res.logNote = r.code === 0 ? (r.device === 'METAL' ? 'GPU' : 'CPU') : `Blender exited ${r.code}`; send(200, r); }
+    } catch (e) { send(e.status || 500, { error: e.status ? e.message : 'Blender failed to start' }); }
     return true;
   }
 

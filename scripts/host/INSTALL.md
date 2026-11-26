@@ -130,6 +130,20 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
   ```bash
   node "$HOME/Library/Application Support/script-to-motion/host/host-server.mjs" --show
   ```
+- **로그**: 요청이 올 때마다 서버 터미널에 줄이 찍힙니다. 작업이 시작할 때 `▶`, 끝날 때 `✓`(성공), `✖`(거부·실패와
+  이유), `■`(도구가 먼저 끊음)이고, 끝 줄에는 걸린 시간이 붙습니다. 같은 `#번호`가 한 작업의 시작과 끝입니다. 맨 뒤
+  `[…]`는 요청한 도구와 프로젝트입니다.
+  ```
+  17:42:05  browser ▶ #3 connected  [render.py ai-lang-rank]
+  17:42:07  ffmpeg  ▶ #4 decode-audio langkind/ai-lang-rank/audio/narration.wav  [render.py ai-lang-rank]
+  17:42:08  ffmpeg  ✓ #4 decode-audio langkind/ai-lang-rank/audio/narration.wav — ok · 1.2 s  [render.py ai-lang-rank]
+  17:43:30  browser ■ #3 closed · 1:25  [render.py ai-lang-rank]
+  17:44:02  blender ✓ #5 langkind/ai-lang-rank/assets3d/lamp.py — ok · GPU · 5.2 s  [blender_mcp.mjs run]
+  ```
+  - 찍히는 것: 시각, 종류(browser, ffmpeg, video, blender), 작업 이름, 공유 폴더 기준 파일 경로, 결과, 시간. 스크립트나
+    파일 내용은 찍지 않습니다. 도구가 보낸 값에 든 제어 문자는 `?`로 바꿔 찍습니다.
+  - `refused`: 이 Mac 자신이 아닌 주소로 온 요청을 거부한 기록입니다. 평소에는 나오지 않습니다.
+  - `/config` 조회는 찍지 않습니다.
 - **두 번 켜면**: 두 번째는 `port 47801 is in use — is the host server already running?`을 내고 아무것도 건드리지 않고
   끝납니다.
 - **동시에 여러 작업**: 브라우저 작업은 연결마다 따로 돌고, ffmpeg 작업은 Mac의 CPU 코어 수만큼 동시에 돌고 나머지는

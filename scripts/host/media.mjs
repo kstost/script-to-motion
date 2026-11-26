@@ -325,6 +325,7 @@ export function mediaJobs({ ffmpeg, ffprobe, shared }) {
     let job;
     try {
       const head = await readHead(req);
+      if (res.logStart) res.logStart(m[1], head);  // the server's log (host-server.mjs)
       job = JOBS[m[1]](head);                    // every check, before anything runs
     } catch (e) {
       send(e.status || 400, { error: e.status ? e.message : 'bad request' });

@@ -78,7 +78,9 @@ Nothing is written outside the user's cache unless `--system` is used.
      `{ "shared": [the host folders the container mounts], "port": 47801, "ffmpeg": "…" (optional), "blender": "…" (optional) }`.
      Run it again after the skill's `scripts/host` changes; the installed copy changes only then.
   2. **Start it** and keep it running (a terminal, or a login item): `node "<installed folder>/host-server.mjs"`
-     (`--show`: a visible window, to watch it work). Started twice, the second copy stops before touching anything.
+     (`--show`: a visible window, to watch it work). Its terminal logs every job (start, result, time), every browser
+     connection and every refused request, with the tool that asked (render.py and the others send their name and
+     project in an `X-Motion-Tool` header). Started twice, the second copy stops before touching anything.
   3. **In the container, once:**
      ```bash
      node <skill>/scripts/setup_browser.mjs --remote ws://host.docker.internal:47801/pw

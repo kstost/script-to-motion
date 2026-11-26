@@ -628,6 +628,13 @@ def _server_msg(raw):
         return None
 
 
+def _tool_header():
+    """the header the host server's log names this run by: render.py and the project's folder (percent-encoded — a
+    header carries ASCII only)"""
+    from urllib.parse import quote
+    return {'X-Motion-Tool': quote('render.py' + (' ' + Path(str(ROOT)).name if ROOT else ''), safe=' ./-_')}
+
+
 def host_job(job, params, upload=b'', to=None):
     """POST /ffmpeg/<job> to the host server (scripts/host/media.mjs): the job's values as one JSON line, then the upload.
     Returns the answer's bytes, or with `to` streams them into that file (through a temporary name; a short answer
@@ -638,7 +645,7 @@ def host_job(job, params, upload=b'', to=None):
     c = http.client.HTTPConnection(u.hostname, u.port or 80)
     try:
         c.request('POST', f'/ffmpeg/{job}', body=json.dumps(params).encode('utf-8') + b'\n' + (upload or b''),
-                  headers={'Host': 'localhost', 'Content-Type': 'application/x-host-job'})
+                  headers={'Host': 'localhost', 'Content-Type': 'application/x-host-job', **_tool_header()})
         r = c.getresponse()
         if r.status != 200:
             raise RuntimeError(f'호스트 ffmpeg({job}): {_server_msg(r.read()) or r.status}')
@@ -675,7 +682,8 @@ class HostEncode:
         self.out, self.err, self.code, self.ended = out, '', None, False
         self.conn = http.client.HTTPConnection(u.hostname, u.port or 80)
         self.conn.putrequest('POST', '/ffmpeg/encode-video', skip_host=True, skip_accept_encoding=True)
-        for k, v in (('Host', 'localhost'), ('Content-Type', 'application/x-host-job'), ('Transfer-Encoding', 'chunked')):
+        for k, v in (('Host', 'localhost'), ('Content-Type', 'application/x-host-job'), ('Transfer-Encoding', 'chunked'),
+                     *_tool_header().items()):
             self.conn.putheader(k, v)
         self.conn.endheaders()
         self.stdin = self
@@ -739,7 +747,7 @@ class HostEncode:
 def host_browser(pw):
     """the host's GPU browser (the host server's /pw): a Playwright server bound to a loopback address accepts only the
     Host names localhost / 127.0.0.1 / [::1] (its DNS-rebinding check), so `localhost` is sent. Raises when it can't"""
-    return pw.chromium.connect(host_conf()['cfg']['ws'], headers={'host': 'localhost'})
+    return pw.chromium.connect(host_conf()['cfg']['ws'], headers={'host': 'localhost', **_tool_header()})
 
 
 def launch(pw, gpu, host=None):
@@ -1970,7 +1978,8 @@ def host_call(url, path, body=None, headers_too=False):
     import urllib.request, urllib.error, http.client
     data = None if body is None else json.dumps(body).encode('utf-8')
     req = urllib.request.Request(url + path, data=data, method='GET' if body is None else 'POST',
-                                 headers={'Host': 'localhost', **({} if body is None else {'Content-Type': 'application/json'})})
+                                 headers={'Host': 'localhost', **_tool_header(),
+                                          **({} if body is None else {'Content-Type': 'application/json'})})
     try:
         with urllib.request.urlopen(req) as r:
             data = r.read()

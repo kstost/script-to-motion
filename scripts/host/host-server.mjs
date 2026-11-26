@@ -41,6 +41,11 @@
  * the server stops before touching anything), then Chrome starts, then the token files are written (each to a temporary
  * name, then renamed: a reader sees the old file or the new one, never half of one).
  *
+ * The terminal it runs in logs each job (▶ when its request is read, then ✓ / ✖ with the reason / ■ when the tool went
+ * away, and the time), each browser connection (opened, closed) and each refused request — with the tool that asked
+ * (its X-Motion-Tool header: render.py, snapshot.mjs … and the folder it works on). Files show as paths relative to
+ * the shared folder; no file's or script's content is logged; values a tool sent are cleaned of control characters.
+ *
  * --show opens a visible window, to watch what the tools do (the page keeps drawing when the window is covered).
  * It listens on the host's loopback only; Docker Desktop's host.docker.internal reaches it, other machines don't.
  */
@@ -105,11 +110,59 @@ const hostName = (h) => {
   return h.split(':')[0];
 };
 const allowed = (req) => LOOPBACK.has(hostName(req.headers.host));
+// ---------- the log: a line as a job starts and as it ends, a browser connecting and going (this terminal) ----------
+// Values a tool sent are shown cleaned of control characters (nothing a terminal would act on) and cut short.
+let seq = 0;
+const clock = () => new Date().toTimeString().slice(0, 8);
+const clean = (s, n) => String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?').slice(0, n);
+const say = (kind, msg) => console.log(`${clock()}  ${kind.padEnd(7)} ${msg}`);
+const took = (ms) => (ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`);
+/** the tool that asked (render.py, snapshot.mjs … and the folder it works on): its X-Motion-Tool header */
+const toolOf = (req) => {
+  let t = req.headers['x-motion-tool'];
+  if (!t) return '';
+  try { t = decodeURIComponent(t); } catch { /* as sent */ }
+  return `  [${clean(t, 80)}]`;
+};
+/** the files a job names: every "file" in its request, wherever it sits */
+const filesOf = (o, out = []) => {
+  if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) {
+    if (k === 'file' && typeof v === 'string') out.push(v);
+    else if (v && typeof v === 'object') filesOf(v, out);
+  }
+  return out;
+};
+/** a job's two lines: ▶ when its request has been read (res.logStart, called by video/media/blender.mjs), then ✓ or ✖
+ *  with the result and the time when the answer has gone (or ■ when the tool went away first) */
+function logJob(req, res, kind, pathname) {
+  const id = ++seq, t0 = Date.now(), tool = toolOf(req);
+  let what = pathname, why = null;
+  res.logStart = (name, head) => {
+    const fl = filesOf(head);
+    const proj = head && typeof head.project === 'string' ? `${head.project}/${head.script}` : '';
+    what = clean([name, proj, ...fl.slice(0, 3), fl.length > 3 ? `+${fl.length - 3} more` : ''].filter(Boolean).join(' '), 200);
+    say(kind, `▶ #${id} ${what}${tool}`);
+  };
+  const end0 = res.end;
+  res.end = function (chunk, ...rest) {              // a refusal's own message, for the log
+    if (res.statusCode >= 400 && chunk && chunk.length < 4096) { try { why = JSON.parse(String(chunk)).error; } catch { /* not JSON */ } }
+    return end0.call(this, chunk, ...rest);
+  };
+  res.on('close', () => {
+    const ms = took(Date.now() - t0);
+    if (!res.writableFinished) say(kind, `■ #${id} ${what} — stopped: the tool went away · ${ms}${tool}`);
+    else if (res.statusCode < 400) say(kind, `✓ #${id} ${what} — ok${res.logNote ? ` · ${clean(res.logNote, 80)}` : ''} · ${ms}${tool}`);
+    else say(kind, `✖ #${id} ${what} — ${res.statusCode}${why ? ` ${clean(why, 200)}` : ''} · ${ms}${tool}`);
+  });
+}
+
 let innerPort = null;          // the Playwright server inside, once Chrome is up
 let tokens = [];               // [{ host, token }], once written
 const front = http.createServer(async (req, res) => {
-  if (!allowed(req)) { res.writeHead(403).end(); return; }
+  if (!allowed(req)) { say('refused', `✖ ${clean(req.method, 10)} ${clean(req.url, 120)} — Host "${clean(req.headers.host || '', 80)}" is not this machine's own name`); res.writeHead(403).end(); return; }
   const { pathname } = new URL(req.url, 'http://localhost');
+  const kind = pathname.startsWith('/ffmpeg/') ? 'ffmpeg' : pathname.startsWith('/video/') ? 'video' : pathname.startsWith('/blender/') ? 'blender' : null;
+  if (kind) logJob(req, res, kind, pathname);
   if (req.method === 'GET' && pathname === '/config') {
     if (innerPort === null) { res.writeHead(503).end(); return; }
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -127,9 +180,13 @@ const front = http.createServer(async (req, res) => {
 front.requestTimeout = 0;
 front.on('upgrade', (req, socket, head) => {
   if (!allowed(req) || new URL(req.url, 'http://localhost').pathname !== '/pw' || innerPort === null) {
+    if (!allowed(req)) say('refused', `✖ browser connection — Host "${clean(req.headers.host || '', 80)}" is not this machine's own name`);
     socket.end(`HTTP/1.1 ${innerPort === null ? '503 Service Unavailable' : '403 Forbidden'}\r\n\r\n`);
     return;
   }
+  const id = ++seq, t0 = Date.now(), tool = toolOf(req);
+  say('browser', `▶ #${id} connected${tool}`);
+  socket.once('close', () => say('browser', `■ #${id} closed · ${took(Date.now() - t0)}${tool}`));
   const up = net.connect(innerPort, '127.0.0.1', () => {
     const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
