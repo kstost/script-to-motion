@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * stills.mjs — the footage frames the review tools see. Headless Chromium has no H.264 decoder, so in review mode
- * (?stills — snapshot.mjs, check_fonts.mjs, errscan.mjs) js/media.js shows pre-extracted JPEG frames instead of <video>.
+ * (?stills — snapshot.mjs) js/media.js shows pre-extracted JPEG frames instead of <video>.
  * This cuts them: for every clip placement (MEDIA.clip), <out>/<placement id>/00001.jpg … at <fps>, cropped and scaled
  * like the placement, from the clip's master (js/media-src.js). A placement already cut is kept when it has this fps's
  * frame count at this size or larger (frames cut for a 4K render serve 1080p and sheets as they are); a smaller cut or
@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, openPage, run, pool, parseArgs } from './lib/browser.mjs';
+import { hostFfmpeg, hostJob, sharedRel, frames as hostFrames } from './lib/hostjobs.mjs';
 import { projectOf, readRecord, recordGenerated, sha256File } from './lib/generated.mjs';
 
 const opt = parseArgs();
@@ -40,7 +41,8 @@ function jpegWidth(f) {
   return 0;
 }
 
-const browser = await launch();
+const ffHost = await hostFfmpeg('stills.mjs');   // in a container the host's ffmpeg cuts the frames (lib/hostjobs.mjs)
+const browser = await launch(path.join(dir, 'index.html'));
 const page = await openPage(browser, dir);
 const list = await page.evaluate(() => (window.__media ? window.__media.list() : []));
 await browser.close();
@@ -65,9 +67,15 @@ await pool(uniq, JOBS, async (m) => {
   for (const f of have) fs.unlinkSync(path.join(d, f));                     // an earlier cut at another size or fps
   fs.mkdirSync(d, { recursive: true });
   const [cx, cy, cw, ch] = m.crop.map((v) => Math.round(v));
-  await run('ffmpeg', ['-v', 'error', '-y', '-ss', String(m.in), '-i', master, '-vf',
-    `crop=${cw}:${ch}:${cx}:${cy},scale=${wpx}:-2:flags=lanczos,setpts=(PTS-STARTPTS)/${m.rate},fps=${FPS},tpad=stop_mode=clone:stop=${n}`,
-    '-frames:v', String(n), '-q:v', '3', path.join(d, '%05d.jpg')]);
+  if (ffHost) {   // in a container: the host's ffmpeg cuts them (the same cut), the frames come back and are written here
+    const got = hostFrames(await hostJob(ffHost, 'stills', { ...sharedRel(ffHost, master, 'stills.mjs'), in: +m.in,
+      crop: [cx, cy, cw, ch], width: wpx, rate: +m.rate, fps: FPS, count: n }));
+    got.forEach((b, k) => fs.writeFileSync(path.join(d, `${String(k + 1).padStart(5, '0')}.jpg`), b));
+  } else {
+    await run('ffmpeg', ['-v', 'error', '-y', '-ss', String(m.in), '-i', master, '-vf',
+      `crop=${cw}:${ch}:${cx}:${cy},scale=${wpx}:-2:flags=lanczos,setpts=(PTS-STARTPTS)/${m.rate},fps=${FPS},tpad=stop_mode=clone:stop=${n}`,
+      '-frames:v', String(n), '-q:v', '3', path.join(d, '%05d.jpg')]);
+  }
   cutDirs.push(d);
   cut++; done++;
   if (done % 5 === 0 || done === uniq.length) console.log(`  ${done}/${uniq.length}`);

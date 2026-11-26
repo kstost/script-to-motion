@@ -9,8 +9,7 @@ hook blocks the other ways an agent has looked before:
         temp / scratch folder — the places where probe screenshots, preview images and frame grabs end up.
         Allowed: sheets, the Cycles previews a `blender_mcp.mjs run` writes into `screenshots/blender/` (the model
         before export — SKILL.md's one exception), the user's own files (assets/user/), and images anywhere else (a file
-        of the user's that has nothing to do with a video project). The thumbnail PNG is looked at like everything else: render.py on its page
-        (`render.py <dir>/thumbnail/thumbnail.html --screenshot`), not by opening the PNG.
+        of the user's that has nothing to do with a video project).
   Bash / Write / Edit  text that takes a picture outside render.py: `.screenshot(`, `captureScreenshot`,
         `startScreencast`, `html2canvas`, a browser binary run with `--screenshot`, ffmpeg writing image files.
         Allowed: reading code (grep / rg / git grep|diff|log|show), editing files inside the skill itself, and an ffmpeg

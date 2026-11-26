@@ -27,7 +27,10 @@ don't render videos yourself unless asked (collaboration.md §4). `python3 rende
   (device pixel ratio 4/9, 2/3, 1, 2 → 480p, 720p, 1080p, 4K).
 
 ## 2. MP4 mode (short)
-`python3 render.py <dir> [--from s] [--to s] [--res 480p|720p|1080p|4k] [--quality high|max|ultra] [--fps 60] [--fast] [--jobs N] [--out file]`
+`python3 render.py <dir> --fast --jobs 5 [--from s] [--to s] [--res 480p|720p|1080p|4k] [--quality high|max|ultra] [--fps 60] [--out file]`
+
+**Always `--fast --jobs 5` for an MP4** (the user's choice): every MP4 command you run or give the user carries them.
+`--fast` takes each frame with one capture instead of capturing until two agree; `--jobs 5` renders five chunks at once.
 → `<dir>/movie_<YYYYMMDD-HHMMSS>_<res>.mp4` (the time the command started and `--res`, e.g. `movie_20261106-213045_4k.mp4`, so a
 new render never overwrites an earlier one) with captions burned in and the narration of the stretch (plus the sound of clips with
 `audio: true`, mixed as the player plays them). render.py always puts narration and clip sound in at 1× — the original
@@ -43,7 +46,11 @@ and is spread at random. `--quality ultra` compresses losslessly: JPEG 100 captu
 BT.709 YUV 4:4:4 with no resize and no colour halving, libx264 at qp 0 (High 4:4:4 Predictive) — only the 8-bit RGB → YUV
 rounding and JPEG 100 itself lose anything. Not H.264 RGB: players that ignore its GBR tag show it green and pink. Files
 are very large and some players (QuickTime) do not play 4:4:4 H.264; the sound is the same as with high/max.
-On a Mac: Metal drawing and VideoToolbox encoding. README 「MP4로 굽기」 has the user-facing details.
+On a Mac: Metal drawing and VideoToolbox encoding. In a container the browser and ffmpeg are the host's only (the
+host server — browser-setup.md §4): the host's GPU browser draws, each chunk's frames stream up to the host's ffmpeg as
+they are drawn (VideoToolbox when the host has it), the chunks lie in the project's `.render-work/<key>/` where the
+host's ffmpeg joins them with the narration and the clips' sound, and the folder goes when the movie is made. Without
+the host server it stops and says how to start it. README 「MP4로 굽기」 has the user-facing details.
 
 ## 3. Contact sheets (`--screenshot`)
 Every `--gapframe`-th frame of the range (or every `--at` time) is captured at **480p** (or `--res`, `--crop`) and laid
@@ -78,11 +85,6 @@ overrides), tiles 480 px high in the file's own shape (landscape 4 × 6, portrai
 (1:1 unless `--res`), `--at T,T` for exactly those moments (snapped to its frames) — labels frame · time (no cue),
 sheets in `screenshots/` next to the file as `<file name>_<run time>_<from>-to-<to>_every-<gap>-frames-at-<fps>fps_sheet-<k>-of-<n>.jpg`
 (with `--clear`, only that file's earlier sheets are removed). Sheets only — a video file can't be made into an MP4 here.
-
-**A page that is not a video** (`render.py <dir>/<page>.html --screenshot` — any `.html` other than `index.html`): the
-page as the browser draws it once its fonts and images are ready, one tile at `--size` (1280×720) and `--res`
-(1080p = 1×), `--crop X,Y,W,H` in page pixels; served from the video project above it, so its fonts load; the sheet
-goes to `screenshots/` beside the page as `<project>_<run time>_page-<name>_<w>x<h>_sheet-1-of-1.jpg`.
 
 Not used in this mode: `--codec`, `--quality`, `--encoder`, `--no-audio`, `--chunk` (each job launches one browser,
 builds the page once and films the tiles of all its sheets in order, seeking from one to the next as a movie chunk does;
@@ -142,7 +144,7 @@ range.
   or the range they ask for or paste (the A key's command), or open the sheet images they made (ordinary image files;
   the shared folder makes them readable here).
 - The player's **A** key copies that command for the moment on screen: `--screenshot --from t−1 --to t+1 --gapframe 10
-  --fast --jobs 1 (check it with render.py from the script-to-motion skill)` (clamped to the video; no project name). The
+  --fast --jobs 5 (check it with render.py from the script-to-motion skill)` (clamped to the video; no project name). The
   note in parentheses is for an agent it is pasted to: run `python3 render.py <dir>` with the options before it (in a
   terminal the user pastes it after `python3 render.py ` in the project folder, without the parenthesis). Without
   `--progress` the run prints only the sheets' full paths — open those images.
@@ -174,7 +176,9 @@ range.
   frames serve 1080p and sheets) and cuts the rest again.
 
 ## 6. What it needs
-Python 3 and ffmpeg (for MP4s and a video file's sheets, not a project's sheets; Mac: `brew install ffmpeg`); on
+Python 3 and ffmpeg (for MP4s and a video file's sheets, not a project's sheets; Mac: `brew install ffmpeg`; in a
+container: the host's, through the host server — none in the container, and only Playwright, without Chromium, in its
+environment); on
 Debian/Ubuntu also `python3-venv` (without it `python3 -m venv` makes an environment with no pip — render.py makes it
 again once, then stops with `sudo apt install python3-venv`). On the first
 run it makes its own virtual environment in `~/.cache/motion-render-venv` (`MOTION_RENDER_VENV` to put it elsewhere;

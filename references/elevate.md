@@ -143,7 +143,7 @@ as hero type" — not "make it more dynamic".
 - Keep what the director said to keep. Keep the determinism rules (player-api.md §4).
 - Re-shoot exactly the stretches you changed, before and after (`--out screenshots/before`, `…/after`), run the gates
   (`check.mjs`, `smoke.mjs`, `snapshot.mjs --times … --seekcheck` on the changed moments when canvases or caches
-  changed; `errscan.mjs`, `check_fonts.mjs` and whole-video snapshot runs only when the user asks for them).
+  changed; snapshot runs over long stretches only when the user asks for them).
 - You may disagree with an upgrade: say why in one line in the next round's brief; the director decides.
 
 ## 6. Rounds, stopping, reporting

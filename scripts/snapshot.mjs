@@ -1,27 +1,20 @@
 #!/usr/bin/env node
 /**
- * snapshot.mjs — automatic checks on the real page in headless Chromium: layout warnings, seek determinism, unsafe
- * margins, playback cost. It MEASURES; it writes no picture of the video. The picture is looked at only through
+ * snapshot.mjs — automatic checks on the real page in headless Chromium at the moments you name: layout warnings, seek
+ * determinism, unsafe margins. It MEASURES; it writes no picture of the video. The picture is looked at only through
  * `python3 <dir>/render.py <dir> --screenshot …` — for every warning it prints the render.py command for that moment.
  *
- *   node snapshot.mjs <projectDir> [what] [options]
+ *   node snapshot.mjs <projectDir> (--times … | --cues …) [options]
  *
- * Agents run it on the moments they built or changed (--times, --cues). Over the whole video — the default (every cue)
- * or --overview — it is heavy work and runs ONLY when the user asks for it (SKILL.md, "Heavy work waits for the user's
- * word").
+ * It checks only the moments you name — the ones you built or changed. There is no whole-video sweep: every moment is
+ * a seek that renders the page (3D included), so the count of moments is the cost.
  *
- * what (default: t≈0.3, one frame 65% into every cue, the last frame)
+ * what (one of them is required)
  *   --times 3.2,7.6,…     exact times (seconds)
  *   --cues c03,c08        start / middle / end of these cues
- *   --range 7.0:8.4       a filmstrip of consecutive frames (with --step, default 0.1 s) — for motion
- *   --overview            the whole video, one thumbnail every --every seconds (default 2) — rhythm, variety
  * options
- *   --crop x,y,w,h        compare only this stage rectangle (stage px) in --seekcheck
- *   --scale 2             device scale for the --seekcheck comparison
  *   --out dir             where report.json goes (default <project>/.snapshots); images an older version left there are
  *                         deleted (it no longer writes any)
- *   --perf               JavaScript time per frame during playback (sequential 1/30 s steps around each shot —
- *                         what the recording sees; keep it well under ~8 ms) plus random-seek cost (informational)
  *   --captions            shoot with the player's captions on (one-line segments)
  *   --safezone            draw the project's unsafe margins on the frames (css/style.css --safe-top/-bottom/-right/--safe;
  *                         in 9:16 the areas Shorts / Reels / TikTok cover with their UI) and warn on text inside them
@@ -45,6 +38,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { hostBrowser, GL_PROBE } from './lib/browser.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let chromium;
@@ -65,6 +59,10 @@ for (let i = 0; i < argv.length; i++) {
 const dir = path.resolve(opt._[0] || '.');
 const indexHtml = path.join(dir, 'index.html');
 if (!fs.existsSync(indexHtml)) { console.error(`no index.html in ${dir}`); process.exit(2); }
+if (typeof opt.times !== 'string' && typeof opt.cues !== 'string') {
+  console.error('name the moments: --times 12.4,31 or --cues c05,c06 (the ones you built or changed — there is no whole-video sweep)');
+  process.exit(2);
+}
 const outDir = path.resolve(opt.out || path.join(dir, '.snapshots'));
 fs.mkdirSync(outDir, { recursive: true });
 // pictures an older version (or preview_art.mjs) left here are removed: the picture is looked at only on render.py sheets
@@ -76,8 +74,6 @@ for (const f of fs.readdirSync(outDir)) {
 const html = fs.readFileSync(indexHtml, 'utf8');
 const W = Number((html.match(/data-width="(\d+)"/) || [])[1] || 1920);
 const H = Number((html.match(/data-height="(\d+)"/) || [])[1] || 1080);
-const crop = typeof opt.crop === 'string' ? opt.crop.split(',').map(Number) : null;
-const scale = Number(opt.scale || (crop ? 2 : 1));
 
 // ---------- launch ----------
 function browserConfig() {
@@ -88,7 +84,12 @@ function browserConfig() {
   } catch { /* none yet */ }
   return null;
 }
+// in a container the host's GPU browser (the page opened from the host's own copy of the files; it stops when the host
+// can't draw it — never the browser here); outside a container the browser here
+let hostIndex = null;
 async function launch() {
+  const h = await hostBrowser(indexHtml, chromium);
+  if (h) { hostIndex = fileURLToPath(h.url); return h.browser; }
   const cfg = browserConfig();
   const env = { ...process.env };
   const libs = cfg ? cfg.libDirs || [] : [];
@@ -102,7 +103,7 @@ async function launch() {
   }
 }
 const browser = await launch();
-const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: scale });
+const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
 const page = await context.newPage();
 const logs = [];
 // software WebGL (SwiftShader) reports harmless "GPU stall due to ReadPixels" performance notes when screenshotting
@@ -111,13 +112,14 @@ page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning')
 page.on('pageerror', (e) => logs.push(`page error: ${e.message}`));
 
 async function openPlayer(p) {
-  await p.goto(pathToFileURL(indexHtml).href + (opt.captions ? '?captions' : ''));
+  await p.goto(pathToFileURL(hostIndex || indexHtml).href + (opt.captions ? '?captions' : ''));
   await p.addStyleTag({ content: '.vp-start, .vp-debug { display: none !important; } body { cursor: none !important; }' });
   await p.waitForFunction(() => document.body.classList.contains('vp-ready') || document.querySelector('.vp-error'), null, { timeout: 30000 })
     .catch(() => console.error('✖ the player did not become ready within 30 s'));
   return p.evaluate(() => (document.querySelector('.vp-error') || {}).textContent || '');
 }
 const bootError = await openPlayer(page);
+const drawnBy = (hostIndex ? 'the host · ' : '') + (await page.evaluate(GL_PROBE).catch(() => '?')).slice(0, 80);
 // --safezone: tinted bands where text would sit too close to the edge (or under a platform's UI in 9:16)
 if (opt.safezone && !bootError) {
   await page.evaluate(() => {
@@ -149,7 +151,7 @@ const cues = data.cues;
 // ---------- which times ----------
 const clampT = (t) => Math.max(0, Math.min(data.duration - 0.02, t));
 let shots = [];
-let mode = 'default';
+let mode = '';
 if (typeof opt.times === 'string') {
   mode = 'times';
   shots = opt.times.split(',').map(Number).filter((n) => !Number.isNaN(n)).map((t) => ({ t: clampT(t) }));
@@ -160,20 +162,6 @@ if (typeof opt.times === 'string') {
     if (!c) { console.error(`unknown cue ${id}`); continue; }
     shots.push({ t: clampT(c.start + 0.15), tag: 'start' }, { t: clampT(c.start + c.duration / 2), tag: 'mid' }, { t: clampT(c.end - 0.1), tag: 'end' });
   }
-} else if (typeof opt.range === 'string') {
-  mode = 'range';
-  const [a, b] = opt.range.split(':').map(Number);
-  const step = Number(opt.step || 0.1);
-  for (let t = a; t <= b + 1e-6; t += step) shots.push({ t: clampT(Math.round(t * 1000) / 1000) });
-} else if (opt.overview) {
-  mode = 'overview';
-  const every = Number(opt.every || 2);
-  for (let t = 0.3; t < data.duration; t += every) shots.push({ t: clampT(t) });
-  shots.push({ t: clampT(data.duration - 0.05) });
-} else {
-  shots = [{ t: 0.3, tag: 'start' }];
-  for (const c of cues) shots.push({ t: Math.min(c.end, c.start + Math.max(0.6, c.duration * 0.65)) });
-  shots.push({ t: clampT(data.duration - 0.05), tag: 'end' });
 }
 
 // what is being said at t (by character position inside the cue)
@@ -386,9 +374,8 @@ const settle = (p) => p.evaluate(() => document.fonts.ready
   .then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))));
 // the frame's PNG bytes, kept in memory for --seekcheck's comparison only — never written, never shown (render.py is
 // how the picture is looked at)
-const shoot = (p) => (crop ? p.screenshot({ clip: { x: crop[0], y: crop[1], width: crop[2], height: crop[3] } })
-  : p.locator('#stage').screenshot());
-const seekTimed = (p, t) => p.evaluate((tt) => { const a = performance.now(); window.__video.seek(tt); return performance.now() - a; }, t);
+const shoot = (p) => p.locator('#stage').screenshot();
+const seekTo = (p, t) => p.evaluate((tt) => window.__video.seek(tt), t);
 // the command that shows a moment — render.py's sheets are the only way to look at the picture
 // (the project's own copy when it knows --at/--via; an older copy → the skill's, and say how to update the project's)
 const skillPy = path.join(here, '..', 'assets', 'template', 'render.py'), ownPy = path.join(dir, 'render.py');
@@ -397,21 +384,11 @@ const renderPy = ownKnows ? ownPy : skillPy;
 if (!ownKnows) console.log(`note: ${fs.existsSync(ownPy) ? "this project's render.py is older than the skill's (no --at/--crop/--via/--art)" : 'no render.py in the project'} — the commands below use the skill's; update the project's copy: cp ${skillPy} ${ownPy}`);
 const q = (s) => (/^[\w./@%+=:,-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 const lookCmd = (times, extra = '') => `python3 ${q(renderPy)} ${q(dir)} --screenshot --at ${[...new Set(times.map((t) => +t.toFixed(2)))].join(',')}${extra}`;
-// playback-like cost: from 0.5 s before t, step forward one 30 fps frame at a time (what a recording does)
-const playTimed = (p, t) => p.evaluate((tt) => {
-  const out = [];
-  window.__video.seek(Math.max(0, tt - 0.5));
-  for (let k = 1; k <= 15; k++) { const a = performance.now(); window.__video.seek(Math.max(0, tt - 0.5) + k / 30); out.push(performance.now() - a); }
-  return out;
-}, t);
 
 // ---------- shoot ----------
 const frames = [];
-const perf = [];
-const play = [];
 for (const s of shots) {
-  if (opt.perf) for (const ms of await playTimed(page, s.t)) play.push({ t: s.t, ms });
-  perf.push({ t: s.t, ms: await seekTimed(page, s.t) });
+  await seekTo(page, s.t);
   await settle(page);
   if (opt.seekcheck) {
     s.state = await captureState(page, s.t);
@@ -458,7 +435,7 @@ async function recheck(order, label) {
     const b = await captureState(page, s.t);
     const a = s.state;
     if (!a) continue;
-    const png = await shoot(page, null);
+    const png = await shoot(page);
     const diffs = [];
     if (a.domHash !== b.domHash) {
       const A = new Map(a.rows.map((r) => [r.split('|')[0], r])), B = new Map(b.rows.map((r) => [r.split('|')[0], r]));
@@ -479,7 +456,7 @@ async function recheck(order, label) {
     // doesn't hold); the property and canvas differences above only say where to look
     const d = crypto.createHash('sha1').update(png).digest('hex') === s.pix ? { n: 0 } : await pixelDiff(s.png, png);
     if (!d.n) continue;
-    diffs.unshift(`picture differs: ${d.n} px in ${d.box[2]}×${d.box[3]} at ${d.box[0]},${d.box[1]}${crop ? ' of the crop' : ''}${diffs.length ? '' : ' — no listed property explains it (an SVG attribute, box-shadow, background …): look at that area with the render.py --via command below'}`);
+    diffs.unshift(`picture differs: ${d.n} px in ${d.box[2]}×${d.box[3]} at ${d.box[0]},${d.box[1]}${diffs.length ? '' : ' — no listed property explains it (an SVG attribute, box-shadow, background …): look at that area with the render.py --via command below'}`);
     if (diffs.length) out.push({ t: s.t, from, order: label, diffs });
   }
   return out;
@@ -505,16 +482,12 @@ await browser.close();
 // ---------- report.json ----------
 const title = (f) => `t=${f.t.toFixed(2)}${f.cue ? ` · ${f.cue}` : ''}${f.tag ? ` · ${f.tag}` : ''}`;
 const uniqLogs = [...new Set(logs)];
-const perfSorted = [...perf].sort((a, b) => b.ms - a.ms);
-const perfSummary = perf.length ? { avg: +(perf.reduce((a, b) => a + b.ms, 0) / perf.length).toFixed(2), max: +perfSorted[0].ms.toFixed(2), worst: perfSorted.slice(0, 3) } : null;
-const playSorted = [...play].sort((a, b) => a.ms - b.ms);
-const pct = (q) => (playSorted.length ? playSorted[Math.min(playSorted.length - 1, Math.floor(q * playSorted.length))] : null);
-const playSummary = play.length ? { avg: +(play.reduce((a, b) => a + b.ms, 0) / play.length).toFixed(2), p95: +pct(0.95).ms.toFixed(2), max: +playSorted[playSorted.length - 1].ms.toFixed(2), worstAt: playSorted[playSorted.length - 1].t } : null;
-fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify({ project: dir, mode, size: [W * scale, H * scale], crop, frames, console: uniqLogs, perf: opt.perf ? { playback: playSummary, seek: perfSummary } : undefined, seekcheck: seekcheck || undefined }, null, 2));
+fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify({ project: dir, mode, size: [W, H], frames, console: uniqLogs, seekcheck: seekcheck || undefined }, null, 2));
 
 // ---------- console report ----------
 const rel = (p) => path.relative(process.cwd(), p) || '.';
 console.log(`✓ checked ${frames.length} moment(s) (${mode}) → ${rel(path.join(outDir, 'report.json'))}  (no images: look with render.py --screenshot)`);
+console.log(`  drawn by: ${drawnBy}`);
 if (uniqLogs.length) {
   console.log(`\n✖ console (${uniqLogs.length}):`);
   for (const l of uniqLogs.slice(0, 20)) console.log('  ' + l.slice(0, 300));
@@ -526,7 +499,7 @@ if (warned.length) {
     console.log(`  ${title(f)}`);
     for (const w of f.warnings.slice(0, 6)) console.log('    - ' + w);
   }
-  console.log(`  look: ${lookCmd(warned.map((f) => f.t), crop ? ` --crop ${crop.join(',')} --res 1080p` : '')}`);
+  console.log(`  look: ${lookCmd(warned.map((f) => f.t))}`);
 } else console.log('✓ no text overlaps or clipped text detected');
 if (seekcheck) {
   if (!seekcheck.length) console.log(`\n✓ seekcheck: all ${frames.length} frames identical when reached again in reverse and in shuffled order (deterministic)`);
@@ -536,12 +509,8 @@ if (seekcheck) {
     for (const m of seekcheck.slice(0, 8)) {
       console.log(`  t=${m.t.toFixed(2)} (${m.order}, reached from t=${m.from.toFixed(2)})`);
       for (const d of m.diffs.slice(0, 3)) console.log('    - ' + d);
-      console.log(`    look: ${lookCmd([m.t], ` --via ${+m.from.toFixed(2)}${crop ? ` --crop ${crop.join(',')}` : ''}`)}`);
+      console.log(`    look: ${lookCmd([m.t], ` --via ${+m.from.toFixed(2)}`)}`);
     }
     process.exitCode = 1;
   }
-}
-if (opt.perf && playSummary) {
-  console.log(`\n~ JS per frame during playback (sequential 1/30 s steps, GSAP + onFrame): avg ${playSummary.avg} ms, p95 ${playSummary.p95} ms, max ${playSummary.max} ms near t=${playSummary.worstAt.toFixed(2)}${playSummary.p95 > 8 ? '  ⚠ heavy — may drop frames on slower machines' : ''}`);
-  console.log(`  random seek (scrubbing / ?t= / snapshots — not what the recording sees): avg ${perfSummary.avg} ms, max ${perfSummary.max} ms`);
 }

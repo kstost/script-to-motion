@@ -264,8 +264,8 @@ for (const m of html.matchAll(/<section[^>]*class=["'][^"']*\bscene\b[^"']*["'][
 // styles
 if (/(^|[;{\s])transition\s*:/m.test(css)) warn('style.css uses CSS transitions — they run on wall-clock time and ignore seeking; animate on tl instead');
 if (/will-change/.test(css)) warn('style.css uses will-change — layers may stay blurry when the stage is scaled up (fullscreen/4K)');
-// offline: what the page loads from the network is seen where the page really runs — errscan.mjs (lib/browser.mjs) and
-// render.py report every request that is not to the project's own files; reading code can't tell (an address can be built)
+// offline: what the page loads from the network is seen where the page really runs — render.py reports every request
+// that is not to the project's own files; reading code can't tell (an address can be built)
 // files index.html loads must exist (a missing script, stylesheet or image fails silently in the browser)
 for (const m of html.matchAll(/<(script|link|img|source|video|audio|iframe|image|use|track|embed)\b[^>]*?\s(src|href|xlink:href|poster)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
   const v = (m[3] ?? m[4] ?? '').trim();
@@ -374,7 +374,7 @@ for (const m of html.matchAll(/<(script|link|img|source|video|audio|iframe|image
     const once = (m) => { if (!said.has(m)) { said.add(m); err(m); } };
     for (const m of t.matchAll(DATA)) {
       const type = m[1].toLowerCase(), sub = m[2].toLowerCase();
-      if (!['image', 'video', 'audio'].includes(type)) continue;   // fonts: check_fonts.mjs; text and data types are not media
+      if (!['image', 'video', 'audio'].includes(type)) continue;   // fonts: auditFonts above; text and data types are not media
       const line = t.slice(0, m.index).split('\n').length;
       const base64 = m[3].toLowerCase().split(';').includes('base64');
       if (type !== 'image' || sub !== 'svg+xml' || base64) {
@@ -429,7 +429,8 @@ for (const m of html.matchAll(/<(script|link|img|source|video|audio|iframe|image
       const r = rel ? `${rel}/${e.name}` : e.name;
       let st;
       try { st = fs.statSync(path.join(dir, r)); } catch { continue; }   // a broken link: nothing to look at
-      if (st.isDirectory()) { if (e.name !== '.git') walk(r, anc); } else if (st.isFile()) look(r, path.join(dir, r), st.size);
+      // (.render-work/: render.py's chunks in a container, where the host's ffmpeg joins them — its own working files)
+      if (st.isDirectory()) { if (e.name !== '.git' && !(rel === '' && e.name === '.render-work')) walk(r, anc); } else if (st.isFile()) look(r, path.join(dir, r), st.size);
     }
   };
   walk('', new Set());
@@ -440,7 +441,7 @@ for (const m of html.matchAll(/<(script|link|img|source|video|audio|iframe|image
     return [...m].map(([d, fs_]) => (fs_.length === 1 ? fs_[0] : `${d === '.' ? './' : d + '/'} (${fs_.length} files: ${fs_.slice(0, 3).map((f) => path.posix.basename(f)).join(', ')}${fs_.length > 3 ? ' …' : ''})`));
   };
   for (const x of byFolder(unaccounted)) err(`${x} — not accounted for: not plain text, not recorded in generated.json by the skill's tools, not declared in provenance.json`);
-  if (unaccounted.length) err('every file of the video is drawn here in code (SVG/CSS/canvas/js/art, Blender scripts) or given by the user: a user\'s file goes in assets/user/ with a provenance.json entry (source: "user"); a file a tool of the skill wrote before the tools kept generated.json — run that tool again (tts.mjs for audio/, tts.mjs --record-cache for cached takes with the user\'s OK; stills.mjs; thumbnail.mjs; enable_3d.mjs; blender_mcp.mjs run + embed_glb.mjs; render.py; snapshot.mjs clears old images from .snapshots/) or move it out of the project');
+  if (unaccounted.length) err('every file of the video is drawn here in code (SVG/CSS/canvas/js/art, Blender scripts) or given by the user: a user\'s file goes in assets/user/ with a provenance.json entry (source: "user"); a file a tool of the skill wrote before the tools kept generated.json — run that tool again (tts.mjs for audio/, tts.mjs --record-cache for cached takes with the user\'s OK; stills.mjs; enable_3d.mjs; blender_mcp.mjs run + embed_glb.mjs; render.py; snapshot.mjs clears old images from .snapshots/) or move it out of the project');
   for (const x of byFolder(changed)) err(`${x} — changed since the skill's tool wrote it (sha256 differs from generated.json) — run that tool again; never edit or replace a generated file`);
   for (const [f, where] of hasKey) err(`${f}: contains the user's Fish Audio API key (the one in ${where}) — remove it; keys belong only in the skill's .env (never in a project or a tracked file)`);
 }

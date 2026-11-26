@@ -20,6 +20,12 @@
  * (the asset scripts, the --log call log) and .blend1 backups are never recorded: scripts are the agent's own code and
  * stay editable, and another agent editing its script while this run is going must not be taken for this run's output.
  * Write a script's outputs into assets3d/; files Blender writes through `call` are not recorded.
+ * Every script gets PROJECT (the project's folder as the machine running Blender sees it) defined before it runs.
+ *
+ * On a container whose host server has Blender (Docker on a Mac: setup_browser.mjs --remote, config.json "blender"),
+ * `run` goes to the host: a fresh background Blender per script inside a very conservative sandbox, checked when the
+ * server starts (scripts/host/blender.mjs, blender-mcp.md §10b); start/stop/call don't apply there. If the host's
+ * Blender is off (no Blender, or its sandbox was not seen to hold), Blender runs here as before.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,14 +33,79 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import http from 'node:http';
 import { projectOf, recordGenerated, forgetGenerated, sha256File, filesUnder } from './lib/generated.mjs';
+import { remoteConfig } from './lib/browser.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BASE = path.join(os.homedir(), '.cache', 'motion-video-deps', 'blender');
 const CONFIG = path.join(BASE, 'blender.json');
 const die = (m, code = 1) => { console.error('✖ ' + m); process.exit(code); };
-if (!fs.existsSync(CONFIG)) die(`Blender MCP is not set up. Run:\n  node ${path.join(here, 'setup_blender.mjs')}`, 3);
-const cfg = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+
+// ---------- Blender on the host (Docker on a Mac): the host server runs each script in a fresh, sandboxed Blender ----
+// When the host server (setup_browser.mjs --remote) says it has Blender, `run` goes there: POST /blender/run with the
+// project and the script as paths relative to the shared folder — the server checks them and runs only
+// <project>/assets3d/<name>.py, in background mode, with no network, no GPU, writing only assets3d/ and
+// screenshots/blender/ (scripts/host/blender.mjs). There is no Blender session there: start/stop/call don't apply.
+const hostCall = (u, pathname, body) => new Promise((ok, bad) => {
+  const data = body === undefined ? null : JSON.stringify(body);
+  const r = http.request({ host: u.hostname, port: u.port || 80, path: pathname, method: data ? 'POST' : 'GET',
+    headers: { host: 'localhost', ...(data ? { 'content-type': 'application/json' } : {}) } }, (res) => {
+    let t = ''; res.setEncoding('utf8'); res.on('data', (d) => { t += d; });
+    res.on('end', () => { let j = null; try { j = JSON.parse(t); } catch { /* below */ } (res.statusCode === 200 && j ? ok(j) : bad(new Error((j && j.error) || `HTTP ${res.statusCode}`))); });
+  });
+  r.on('error', bad);
+  r.end(data || undefined);
+});
+async function hostBlender() {
+  const rc = remoteConfig();
+  if (!rc) return null;
+  const u = new URL(rc.ws);
+  let conf;
+  try { conf = await hostCall(u, '/config'); } catch (e) {
+    console.error(`⚠ the host server (${u.host}) did not answer — Blender runs here (${e.message})`);
+    return null;
+  }
+  if (!conf.blender) {
+    if (conf.blenderWhy !== undefined) console.error(`note: Blender on the host is off (${conf.blenderWhy}) — Blender runs here`);
+    return null;
+  }
+  const pinned = (fs.readFileSync(path.join(here, 'setup_blender.mjs'), 'utf8').match(/: '(\d+\.\d+)\.\d+';/) || [])[1];
+  if (pinned && !String(conf.blender).startsWith(pinned + '.')) {
+    console.error(`⚠ the host's Blender is ${conf.blender}, the skill's ${pinned}.x — results can differ: install Blender ${pinned} on the host`);
+  }
+  return { rc, u, conf };
+}
+
+/** run an asset script on the host: <project>/assets3d/<name>.py, paths relative to the shared folder → ok */
+async function hostRun(file) {
+  const root = projectOf(file);
+  if (!root) die('the host runs only a video project\'s assets3d/<name>.py');
+  const scriptRel = path.relative(root, path.resolve(file)).split(path.sep).join('/');
+  if (!/^assets3d\/[A-Za-z0-9][A-Za-z0-9._-]*\.py$/.test(scriptRel)) die(`the host runs only assets3d/<name>.py of a project (this is ${scriptRel})`);
+  const pair = (HOST.rc.paths || []).find(([a]) => root === a.replace(/\/$/, '') || root.startsWith(a.replace(/\/$/, '') + '/'));
+  if (!pair) die(`${root} is in no folder the host shares`);
+  const there = pair[1].replace(/\/$/, '');
+  const share = (HOST.conf.shared || []).findIndex((x) => String(x.host).replace(/\/$/, '') === there);
+  if (share < 0) die(`the host server shares no ${there}`);
+  const body = { project: path.relative(pair[0], root).split(path.sep).join('/'), share, script: scriptRel, prelude: !!opt.prelude };
+  if (typeof opt.blend === 'string') body.blend = path.relative(root, path.resolve(opt.blend)).split(path.sep).join('/');
+  console.log(`Blender ${HOST.conf.blender} on the host, in its sandbox (no network, no GPU; writes only assets3d/ and screenshots/blender/) …`);
+  let r;
+  try { r = await hostCall(HOST.u, '/blender/run', body); } catch (e) { die(`the host server: ${e.message}`); }
+  if (r.stdout && r.stdout.trim()) console.log('stdout:\n' + r.stdout.trim().split('\n').slice(-15).map((l) => '  ' + l).join('\n'));
+  if (r.code !== 0) console.log(`✖ Blender exited ${r.code}:\n` + (r.stderr || '').trim().split('\n').slice(-12).join('\n'));
+  console.log('result: ' + JSON.stringify(r.result, null, 2));
+  if (r.denied && r.denied.length) {
+    console.log(`the sandbox refused ${r.denied.length} thing(s) — an asset script may touch only its project (writing assets3d/ and screenshots/blender/):`);
+    for (const d of r.denied.slice(0, 12)) console.log('  ' + d);
+  }
+  return r.code === 0;
+}
+const argv0 = process.argv[2];
+const HOST = ['run', 'start', 'stop', 'status', 'tools', 'call', 'selftest'].includes(argv0) ? await hostBlender() : null;
+if (!HOST && !fs.existsSync(CONFIG)) die(`Blender MCP is not set up. Run:\n  node ${path.join(here, 'setup_blender.mjs')}`, 3);
+const cfg = HOST ? {} : JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -121,6 +192,9 @@ async function stop() {
 function runScript(file, { prelude = false, log } = {}) {
   let code = fs.readFileSync(file, 'utf8');
   if (prelude) code = fs.readFileSync(path.join(here, 'blender', 'prelude.py'), 'utf8') + '\n\n# ---- script ----\n' + code;
+  // PROJECT: the project's folder as the machine that runs Blender sees it (here: this path; on the host: its own)
+  const root = projectOf(file);
+  code = `PROJECT = ${root ? JSON.stringify(root) : 'None'}\n` + code;
   const tmp = path.join(runDir, `run-${process.pid}.py`);
   fs.writeFileSync(tmp, code);
   const r = client(['--tool', 'execute_blender_code', '--code-file', tmp, '--log', log || path.join(logDir, 'mcp-calls.jsonl')]);
@@ -135,6 +209,13 @@ function report(body, r) {
   }
   if (body.stdout && body.stdout.trim()) console.log('stdout:\n' + body.stdout.trim().split('\n').slice(-15).map((l) => '  ' + l).join('\n'));
   console.log('result: ' + JSON.stringify(body.result, null, 2));
+}
+
+if (HOST && cmd !== 'run') {
+  const note = 'Blender runs on the host: each `run` is a fresh, sandboxed Blender that runs one script and exits';
+  if (cmd === 'start' || cmd === 'stop') { console.log(`${note} — nothing to ${cmd}.`); process.exit(0); }
+  if (cmd === 'status') { console.log(`${note} · Blender ${HOST.conf.blender} on the host`); process.exit(0); }
+  die(`${note} — \`${cmd}\` needs a Blender session, which the host doesn't keep: put what you need into the script's \`result\``);
 }
 
 switch (cmd) {
@@ -165,8 +246,13 @@ switch (cmd) {
     const OWN_TEXT = /\.(py|jsonl|json|txt|md|log)$|\.blend\d+$/i;
     const watched = () => [a3d, shots].flatMap((d) => (d && fs.existsSync(d) ? filesUnder(d) : [])).filter((f) => !OWN_TEXT.test(f));
     const before = new Map(a3d ? watched().map((f) => [f, sha256File(f)]) : []);
-    const r = runScript(pos[0], { prelude: !!opt.prelude, log: typeof opt.log === 'string' ? opt.log : undefined });
-    report(r.body, r);
+    let ok;
+    if (HOST) ok = await hostRun(pos[0]);
+    else {
+      const r = runScript(pos[0], { prelude: !!opt.prelude, log: typeof opt.log === 'string' ? opt.log : undefined });
+      report(r.body, r);
+      ok = r.ok && (!r.body || r.body.status !== 'error');
+    }
     if (a3d) {
       const made = watched().filter((f) => before.get(f) !== sha256File(f));
       const n = recordGenerated(made, 'blender_mcp.mjs run');
@@ -176,7 +262,7 @@ switch (cmd) {
       const old = forgetGenerated(root, (r, e) => e.by === 'blender_mcp.mjs run' && OWN_TEXT.test(r));
       if (old) console.log(`dropped ${old} outdated record(s) of scripts/logs/backups from generated.json`);
     }
-    process.exit(r.ok && (!r.body || r.body.status !== 'error') ? 0 : 1);
+    process.exit(ok ? 0 : 1);
   }
   case 'call': {
     if (!pos[0]) die("usage: blender_mcp.mjs call <tool> '{\"arg\": …}'");

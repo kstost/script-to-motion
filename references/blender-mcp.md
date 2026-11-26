@@ -186,7 +186,11 @@ never imported from an asset library (Sketchfab, Poly Haven, TurboSquid …), an
 3D service, unless the user provided that file (SKILL.md → Originality).
 
 One script per asset in `<project>/assets3d/<name>.py`, idempotent (starts with `reset_scene()`), parameters
-and output paths at the top, ends with `result = {...}`. Prelude helpers:
+and output paths at the top, ends with `result = {...}`. **Paths start from `PROJECT`** — the project's folder as the
+machine that runs Blender sees it, set by `blender_mcp.mjs` before the script (here, or on the host, where the
+container's `/shared/…` doesn't exist): `OUT_GLB = PROJECT + "/assets3d/<name>.glb"`, never a written-out path.
+**Write only into `assets3d/` and `screenshots/blender/`** of the project — on the host that is all the sandbox lets
+it write. Prelude helpers:
 
 | helper | does |
 |---|---|
@@ -320,6 +324,27 @@ result = {"stats": stats(), "glb": export_glb(OUT), "blend": save_blend(OUT.repl
 | `Empty response from Blender` | Blender crashed during the call (e.g. an EEVEE render without GPU) — check `logs/blender-<port>.log`, `start` again |
 | a script silently did nothing | wrong mode/selection — see the server's instructions: set mode, active object and selection explicitly; use `search_api_docs` |
 | exported model is huge / invisible | check `stats()` bounds (units), apply scale, triangle count; Z-up vs Y-up handled by export |
+
+## 10b. Blender on the host (Docker on a Mac)
+
+In a container on a Mac, Blender can run on the Mac itself — Apple-silicon native, not through Rosetta — through the
+host server (browser-setup.md §4). Add `"blender": "/Applications/Blender.app/Contents/MacOS/Blender"` to the installed
+host server's `config.json` (outside the shared folders, where `install.mjs` put it — never a Blender inside a shared
+folder: the server refuses it; Blender 5.1, the skill's version) and restart it. The user's step-by-step (in Korean):
+`scripts/host/BLENDER.md` — download, first launch, config, what the start line says. No MCP add-on goes on the Mac. `blender_mcp.mjs run` then sends the
+script there: `POST /blender/run` with the project and `assets3d/<name>.py` as paths relative to the shared folder.
+- Each run is a fresh Blender in background mode (`-b --factory-startup`) that runs the one script and exits, one at a
+  time. There is no session: `start`, `stop`, `call`, `tools` don't apply; put what you need into `result`.
+- It runs inside a very conservative macOS sandbox (`sandbox-exec`, scripts/host/blender.mjs): deny by default; it
+  may run only the Blender binary; read only Blender's app, the system libraries, the project and its own temporary
+  folder; write only the project's `assets3d/` and `screenshots/blender/` and that temporary folder; no network, no
+  GPU (Cycles on the CPU — still native, without Rosetta). What the sandbox refused comes back as `denied`.
+- At start the server runs a probe in the sandbox and takes Blender jobs only if it holds: the probe must be able to
+  write its own `assets3d/` and be refused writing elsewhere, listing the home folder, connecting to the network and
+  starting another program. `sandbox-exec` is deprecated by Apple (still working, widely used, undocumented rules): if
+  it is ever gone, refuses to start or stops holding, Blender jobs stay off, `/config` says why, and `blender_mcp.mjs`
+  runs Blender in the container as before. Nothing is ever run without a sandbox seen to hold.
+- After a macOS update, restart the server: the probe runs again.
 
 ## 11. Safety
 

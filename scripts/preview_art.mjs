@@ -31,6 +31,7 @@ import crypto from 'node:crypto';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const { launch, remoteConfig, hostPath } = await import('./lib/browser.mjs');
 let chromium;
 try { ({ chromium } = await import('playwright-core')); } catch {
   console.error(`playwright-core is not installed. Run once:\n  node ${path.join(here, 'setup_browser.mjs')}`); process.exit(4);
@@ -48,7 +49,7 @@ const state = json(opt.state, {});
 const bopts = json(opt.opts, {});
 const bg = typeof opt.bg === 'string' ? opt.bg : '#04122e';
 
-let pageFile, cellW, cellH, name, look = '';
+let pageFile, cellW, cellH, name, look = '', inProject = false;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'artprev-'));
 if (typeof opt.page === 'string') {
   pageFile = path.resolve(opt.page);
@@ -77,11 +78,17 @@ if (typeof opt.page === 'string') {
     (opt.group ? ' --group' : '') + (typeof opt.opts === 'string' ? ` --opts ${sq(opt.opts)}` : '') +
     (typeof opt.state === 'string' ? ` --state ${sq(opt.state)}` : '') + (typeof opt.bg === 'string' ? ` --bg ${sq(opt.bg)}` : '') +
     (typeof opt.size === 'string' ? ` --size ${opt.size}` : '');
+  // the host's GPU browser (Docker on a Mac) sees only the folders the host shares, not this machine's temp folder: there
+  // the page goes into the project as a hidden file (relative addresses; removed at the end), elsewhere into a temp folder
+  const rc = remoteConfig();
+  inProject = !!(rc && hostPath(dir, rc));
+  const ref = (f) => (inProject ? f : pathToFileURL(path.join(dir, f)).href);
   const scripts = ['core.js', ...fs.readdirSync(artDir).filter((f) => f.endsWith('.js') && f !== 'core.js').sort()]
-    .map((f) => `<script src="${pathToFileURL(path.join(artDir, f)).href}"></script>`).join('\n');
+    .map((f) => `<script src="${ref('js/art/' + f)}"></script>`).join('\n');
   const fonts = ['css/player.css', 'css/fonts.css'].filter((f) => fs.existsSync(path.join(dir, f)))
-    .map((f) => `<link rel="stylesheet" href="${pathToFileURL(path.join(dir, f)).href}">`).join('');
-  pageFile = path.join(tmp, 'page.html');
+    .map((f) => `<link rel="stylesheet" href="${ref(f)}">`).join('');
+  pageFile = inProject ? path.join(dir, `.preview-art-${process.pid}.html`) : path.join(tmp, 'page.html');
+  if (inProject) process.on('exit', () => { try { fs.unlinkSync(pageFile); } catch { /* gone */ } });
   fs.writeFileSync(pageFile, `<!doctype html><meta charset="utf-8">${fonts}
 <style>html,body{margin:0;background:${bg};overflow:hidden}svg{display:block;width:${cellW}px;height:${cellH}px}</style>
 <svg id="host" viewBox="${vb.join(' ')}">${opt.group ? '<g id="el"></g>' : ''}</svg>
@@ -95,19 +102,12 @@ ${scripts}
 </script>`);
 }
 
-const cfgFile = path.join(os.homedir(), '.cache', 'motion-video-deps', 'browser.json');
-const cfg = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, 'utf8')) : null;
-const env = { ...process.env };
-if (cfg && cfg.libDirs && cfg.libDirs.length) env.LD_LIBRARY_PATH = [...cfg.libDirs, env.LD_LIBRARY_PATH].filter(Boolean).join(':');
-let browser;
-try { browser = await chromium.launch({ env, ...(cfg ? { executablePath: cfg.executablePath } : {}) }); } catch (e) {
-  console.error('✖ no working browser yet. Run once: node ' + path.join(here, 'setup_browser.mjs')); process.exit(4);
-}
+const browser = await launch(pageFile);   // in a container the host's GPU browser (the page must be in a folder it shares)
 const page = await browser.newPage({ viewport: { width: cellW, height: cellH } });
 const logs = [];
 page.on('pageerror', (e) => logs.push(String(e.message || e)));
 page.on('console', (m) => { if (m.type() === 'error') logs.push(m.text()); });
-await page.goto(pathToFileURL(pageFile).href);
+await page.goto(browser.__host ? browser.__host.url : pathToFileURL(pageFile).href);
 await page.evaluate(() => document.fonts.ready);
 const hasHook = await page.evaluate(() => typeof window.ART_PREVIEW === 'function');
 const domState = () => page.evaluate(() => {

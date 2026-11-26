@@ -37,7 +37,7 @@ if (!fs.existsSync(path.join(dir, 'index.html'))) {
 const indexHtml = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 const uses3D = indexHtml.includes('vendor/three/stage3d.js') || indexHtml.includes('vendor/three/stagefx.js');
 // jsdom has no WebGL: a 3D layer is replaced by an inert stand-in that absorbs every call.
-// Check the 3D picture itself with snapshot.mjs (real Chromium).
+// The 3D picture itself is looked at on render.py sheets (real Chromium).
 const inert = new Proxy(function () {}, {
   get: (_, k) => (k === 'then' ? undefined : k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? [][Symbol.iterator].bind([]) : inert),
   apply: () => inert,
@@ -199,7 +199,7 @@ function visibleText(root) {
 const clip = (s, n = 70) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
 console.log(`✓ booted · video ${v.duration.toFixed(2)}s · ${data.cues.length} cues · ${scenes.length} scenes${data.placeholder ? ' · PLACEHOLDER narration' : ''}`);
-if (uses3D) console.log('  (3D layer stubbed — jsdom has no WebGL; check the 3D picture with snapshot.mjs)');
+if (uses3D) console.log('  (3D layer stubbed — jsdom has no WebGL; look at the 3D picture on render.py sheets)');
 console.log('');
 
 // what is on screen at the heart of every cue

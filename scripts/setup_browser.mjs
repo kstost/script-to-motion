@@ -7,6 +7,12 @@
  *   node setup_browser.mjs --system   use the system package manager for missing libraries
  *                                     (runs it with passwordless sudo, otherwise prints the command)
  *   node setup_browser.mjs --resolve libfoo.so.1,libbar.so.2   show which distro packages provide them
+ *   node setup_browser.mjs --remote ws://host.docker.internal:47801/pw
+ *                                     draw with a GPU browser on the host (Docker on a Mac: scripts/host/host-server.mjs;
+ *                                     the folders are paired from its config.json — --map HERE=THERE to set them yourself)
+ *   node setup_browser.mjs --remote off
+ *   In a container (Docker, Podman) the browser and ffmpeg are the host's only: no browser is set up there — this
+ *   installs the npm packages and points to --remote.
  *
  * What "make it work" does, in order:
  *   1. npm deps of this folder (playwright-core, jsdom, fontkit + wawoff2 for glyph outlines)
@@ -37,6 +43,115 @@ const say = (m = '') => console.log(m);
 const die = (m) => { console.error('✖ ' + m); process.exit(1); };
 const run = (cmd, a, o = {}) => spawnSync(cmd, a, { encoding: 'utf8', ...o });
 const has = (cmd) => run('sh', ['-c', `command -v ${cmd}`]).status === 0;
+
+// ---------- a GPU browser on the host (Docker on a Mac) ----------
+//   node setup_browser.mjs --remote ws://host.docker.internal:47801/pw     [--map HERE=THERE …: set the pairing yourself]
+//   node setup_browser.mjs --remote off
+// The host runs scripts/host/host-server.mjs (its playwright-core the same minor version as this folder's). Its /config
+// names the host folders the container mounts, each with a token file it wrote there; the folder here that holds the
+// same token file is the same folder — the pairing is read off the files, not guessed. Then the host's browser opens
+// that token file through the host path (it sees the files), the WebGL renderer is read, and it all goes into
+// remote-browser.json: snapshot.mjs opens the video's page there from the host's copy of the files, render.py too.
+if (process.argv.includes('--remote')) {
+  const http = await import('node:http');
+  const { pathToFileURL } = await import('node:url');
+  const val = (k) => { const i = process.argv.indexOf(k); return i > 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : undefined; };
+  const REMOTE = path.join(DEPS, 'remote-browser.json');
+  const ws = val('--remote');
+  if (!ws || ws === 'off') {
+    fs.rmSync(REMOTE, { force: true });
+    say('host browser: off — the tools draw with the browser on this machine');
+    process.exit(0);
+  }
+  let url;
+  try { url = new URL(ws); if (!/^wss?:$/.test(url.protocol)) throw new Error(); } catch { die(`--remote ${ws}: a ws:// address, e.g. ws://host.docker.internal:47801/pw`); }
+  let chromium;
+  try { ({ chromium } = await import('playwright-core')); } catch { die(`playwright-core is not installed here: run node ${path.join(here, 'setup_browser.mjs')} first`); }
+  const { connectHost } = await import('./lib/browser.mjs');
+  const version = JSON.parse(fs.readFileSync(path.join(here, 'node_modules', 'playwright-core', 'package.json'), 'utf8')).version;
+  const onHost = `on the host: cd <skill>/scripts/host && npm install && node host-server.mjs   (playwright-core ${version}, the same as here)`;
+
+  // 1. the server's /config (the Host header names a loopback address: the server answers no other — DNS rebinding)
+  const conf = await new Promise((ok) => {
+    const req = http.get({ hostname: url.hostname, port: url.port || 80, path: '/config', headers: { host: 'localhost' } }, (res) => {
+      let body = '';
+      res.on('data', (d) => { body += d; });
+      res.on('end', () => { try { ok(res.statusCode === 200 ? JSON.parse(body) : { error: `HTTP ${res.statusCode}` }); } catch (e) { ok({ error: e.message }); } });
+    });
+    req.on('error', (e) => ok({ error: e.message }));
+  });
+  if (conf.error) die(`no browser server answers at ${url.host}: ${conf.error}\n  ${onHost}`);
+  const mm = (v) => String(v).split('.').slice(0, 2).join('.');
+  if (mm(conf.playwright) !== mm(version)) die(`the host's server runs playwright-core ${conf.playwright}, this folder ${version}: ${onHost}`);
+
+  // 2. the pairing: --map given, or each shared host folder ↔ the folder here that holds its token file
+  let paths = process.argv.flatMap((a, i) => (process.argv[i - 1] === '--map' ? [a.split('=')] : []));
+  if (paths.some((p) => p.length !== 2 || !p[0].startsWith('/') || !p[1].startsWith('/'))) die('--map HERE=THERE: two absolute folders, e.g. --map /shared=/Users/me/shared');
+  if (!paths.length) {
+    let mounts = ['/'];
+    try {
+      mounts = mounts.concat(fs.readFileSync('/proc/self/mountinfo', 'utf8').split('\n')
+        .map((l) => l.split(' ')[4]).filter(Boolean).map((m) => m.replace(/\\(\d{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)))));
+    } catch { /* no mount table: only / is looked at */ }
+    for (const { host, token } of conf.shared || []) {
+      const here2 = [...new Set(mounts)].find((m) => {
+        try { return fs.readFileSync(path.join(m, '.host-server-token'), 'utf8').trim() === token; } catch { return false; }
+      });
+      if (here2) paths.push([here2, host]);
+      else say(`  ${host} on the host: no folder here holds its token file — this machine doesn't mount it`);
+    }
+    if (!paths.length) die(`none of the host's shared folders (${(conf.shared || []).map((s) => s.host).join(', ') || 'none'}) is mounted here: list the folder the container mounts in the host's scripts/host/config.json`);
+  }
+
+  // 3. the browser: it connects, sees the host's files through the pairing, and draws (WebGL renderer)
+  const cfg = { ws, paths };
+  let b;
+  try { b = await connectHost(cfg, chromium); } catch (err) { die(`${ws}: ${String(err.message || err).split('\n')[0].slice(0, 200)}\n  ${onHost}`); }
+  const page = await b.newPage();
+  for (const [h, there] of paths) {
+    const tok = (conf.shared || []).find((s) => s.host === there);
+    if (!tok) continue;
+    const seen = await page.goto(pathToFileURL(path.join(there, '.host-server-token')).href).then(() => page.evaluate(() => document.body.innerText.trim())).catch(() => '');
+    if (seen !== tok.token) { await b.close(); die(`the host's browser can't read ${there} — check scripts/host/config.json on the host`); }
+  }
+  const gl = await page.evaluate(() => {
+    const g = document.createElement('canvas').getContext('webgl2');
+    const x = g && g.getExtension('WEBGL_debug_renderer_info');
+    return g ? String(x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) : 'no WebGL2';
+  });
+  await b.close();
+  fs.mkdirSync(DEPS, { recursive: true });
+  // atomic: a tool reading it at this moment sees the old file or the new one, never half of one
+  const tmpFile = `${REMOTE}.${process.pid}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(cfg, null, 2) + '\n');
+  fs.renameSync(tmpFile, REMOTE);
+  say(`✓ host browser: ${ws} · playwright-core ${conf.playwright} · WebGL ${gl}`);
+  if (/swiftshader/i.test(gl)) say('  ⚠ it draws in software too (SwiftShader): start host-server.mjs on a machine with a GPU');
+  for (const [a, h] of paths) say(`  ${a} here = ${h} on the host`);
+  say(`  recorded in ${REMOTE} — --remote off removes it`);
+  process.exit(0);
+}
+
+// ======================= a container: the host's browser, never one here =======================
+// In a container the browser and ffmpeg run on the host (scripts/host): no browser is downloaded or set up here — only
+// this folder's npm packages (the Playwright client and the tools' own), and the remote setup is checked
+if (fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv')) {
+  if (!CHECK_ONLY && ['playwright-core', 'jsdom', 'fontkit', 'wawoff2', 'polygon-clipping'].some((m) => !fs.existsSync(path.join(here, 'node_modules', m)))) {
+    say('• installing npm dependencies…');
+    if (run('npm', ['install', '--no-audit', '--no-fund', '--prefix', here], { stdio: 'inherit' }).status !== 0) die('npm install failed');
+  }
+  let cfg = null;
+  try { cfg = JSON.parse(fs.readFileSync(path.join(DEPS, 'remote-browser.json'), 'utf8')); } catch { /* not set up */ }
+  if (cfg && cfg.ws) {
+    say(`a container: the browser and ffmpeg are the host's — ${cfg.ws}`);
+    for (const [a, h] of cfg.paths || []) say(`  ${a} here = ${h} on the host`);
+    say('  (node setup_browser.mjs --remote <the same address> checks it again)');
+    process.exit(0);
+  }
+  die('a container: the browser and ffmpeg run only on the host, never here — no browser is set up in a container.\n' +
+    '  start the host server on the host: node install.mjs in the skill\'s scripts/host (installs it outside the shared folders),\n' +
+    '  then node "<the installed folder>/host-server.mjs"; then here: node setup_browser.mjs --remote ws://host.docker.internal:47801/pw');
+}
 
 // ======================= diagnose =======================
 const OSR = process.platform === 'linux' ? osRelease() : {};

@@ -128,11 +128,8 @@ It plays offline from `file://` — no server, no CDN.
 - **Heavy work waits for the user's word.** Whatever runs across the whole video, or in rounds, runs only when the user
   asks for it: never as a routine gate, never after a fix, never at the end of a job or at the hand-off, never in a
   subagent's brief, never "once, to be safe". On a long 3D video each of these takes many minutes to hours:
-  - `errscan.mjs` — seeks the whole timeline in a real browser and renders every stop;
-  - `check_fonts.mjs` — asks which font drew every glyph across the whole video (it ran for hours on a 30-minute 3D
-    video without finishing);
-  - `snapshot.mjs` over the whole video — without `--times`/`--cues` (a frame in every cue), `--overview`, and any
-    `--seekcheck`, `--captions`, `--safezone` or `--perf` run over all of them;
+  - `snapshot.mjs` over long stretches — `--times`/`--cues` naming many moments (each one is a seek that renders the
+    page, 3D included; `--seekcheck` triples it);
   - render.py range sheets (`--from/--to/--gapframe`) and a sweep of the whole video (one `--at` moment per beat);
   - the elevation pass (step 7b: rounds of sheets across the whole video, an art director subagent and rebuilds).
 
@@ -157,6 +154,10 @@ It plays offline from `file://` — no server, no CDN.
     for exactly that moment (`--at T`). When the user pastes either, they are asking you to look.
 - **The user makes the MP4** — by screen recording or with the project's `render.py`. Don't render an MP4 yourself
   unless asked, and don't remind that a file is stale.
+  An MP4 is always made with `--fast --jobs 5` (the user's choice): in every `render.py` MP4 command you run or hand
+  over, with the other options after them (`python3 render.py <dir> --fast --jobs 5 --res 4k`). Sheets (`--screenshot`) keep
+  their own defaults.
+
 - **Re-create, don't decorate**: a design request rebuilds the scene from a concept; big jobs go chapter by chapter.
 - **A crafted world from the first build** (absolute, below): a lit, material, deep world with a moving camera — never
   the infographic look of thin lines and small diagrams on a dark stage. Each technique is drawn from the user's
@@ -220,8 +221,8 @@ into `<dir>/screenshots/blender/` (the run prints and records it). It shows the 
 use it to judge shape, materials and proportions while the asset is built (blender-mcp.md §7). How the asset looks
 in the video is judged only on render.py sheets, as everything else.
 
-The skill's other tools measure and write no picture: `snapshot.mjs` (layout warnings, `--seekcheck`, `--safezone`,
-`--perf`), `preview_art.mjs` (a module's determinism and console errors), `errscan.mjs`, `check_fonts.mjs`. Each prints
+The skill's other tools measure and write no picture: `snapshot.mjs` (layout warnings, `--seekcheck`, `--safezone`),
+`preview_art.mjs` (a module's determinism and console errors). Each prints
 the render.py command for the moment it reports; run it and open the sheet. `scripts/lib/browser.mjs` refuses to take a
 picture for any script but the skill's own tools. A guard (`scripts/hooks/look_guard.py`) blocks opening a non-sheet
 image of a video project or a scratch folder and running or writing screenshot code: SKILL.md's own hook registers it
@@ -231,6 +232,18 @@ subagents. Working on a project that was made without it, run `node <skill>/scri
 say so in one line. If render.py cannot show something you need to see, tell the user what is missing; never build a
 way of your own. **Every brief you give a subagent** (an illustration worker, a chapter builder, a reviewer) still
 carries this section word for word.
+
+**In a container, the browser and ffmpeg run only on the host (absolute).** In a container (Docker, Podman) every
+browser job and every ffmpeg job of the skill runs on the host through the host server, never in the container:
+`render.py` (sheets, `--art`, MP4 frames, encoding, sound, joining), `snapshot.mjs`, `wave.mjs`, `stills.mjs`, `dub.mjs`,
+`preview_art.mjs`, `tts.mjs`'s MP3, `media_info.mjs`. Node-only work (check.mjs, sync.mjs, tts.mjs's API calls) runs in
+the container. The host server is installed on the host by the user, outside every shared folder (`node install.mjs` in
+the skill's `scripts/host`, then `node "<installed folder>/host-server.mjs"`), and recorded here once with
+`setup_browser.mjs --remote ws://host.docker.internal:47801/pw` (browser-setup.md §4). ffmpeg there runs as a fixed set
+of jobs: a request names a file relative to a shared folder and gives numbers and choices only, checked there
+(`scripts/host/media.mjs`, `video.mjs`). A tool that finds no host server (or an older one, or another Playwright
+version) stops and says how to start or update it: tell the user that in one line, and never work around it with a
+browser or ffmpeg in the container. Outside a container both run on the machine itself.
 
 ## No slides, no boxes: motion design, never a document (absolute)
 
@@ -553,7 +566,7 @@ Everything else fails. A tool's output from before the tools kept `generated.jso
 record again, so ask the user and, with their OK, run `tts.mjs <dir> --record-cache` once (it records only the cached
 takes of the script's own cues). `embed_glb.mjs` takes only a `.glb` recorded from a Blender run or declared as the
 user's. What the page loads from the network is seen where it really runs: `render.py` stops on a request that isn't
-to the project's files, and `errscan.mjs` (run only when the user asks for it) reports every such request. In the hand-off, say that all visuals were made for this
+to the project's files. In the hand-off, say that all visuals were made for this
 video and list the user-provided assets.
 
 What no check can see: someone else's artwork copied into code (SVG path data pasted inline, an image turned into a
@@ -645,24 +658,18 @@ recommends; it is not a whitelist. Pick what the piece needs.
     outlines (`text_to_paths.mjs`).
   - The generic family at the end of a stack is only the last resort; if it ever draws a glyph, that is a failure.
   `check.mjs` errors on generic-only stacks and on stacks that start with a generic family (a canvas draws with the
-  first family), and warns on canvas text with no `ctx.font`; `check_fonts.mjs` (only when the user asks for it) checks
-  every DOM glyph and every canvas text, character by character; `render.py` repeats the DOM and canvas check while it
-  renders.
+  first family), and warns on canvas text with no `ctx.font`; `render.py` checks every DOM glyph and every canvas text
+  while it renders the MP4.
 - **Fonts outside both sources** (an OFL font published only on a foundry's own site or repository) need a
   catalogue entry — a deliberate change to the skill that needs the user's approval: (1) read the licence file
   itself and confirm the SIL OFL 1.1 text; (2) take the files from the official source pinned to an immutable URL
   (commit SHA, release asset, npm tarball); (3) add the entry to `catalog.json` (role, tones, stack, token,
   `license: "SIL OFL 1.1"`, source, version, Hangul coverage, and `dest`/`sha256`/`bytes`/`fetch` for every file
   and the licence); (4) never put the font files in the skill; prove it with `add_font.mjs` and `check.mjs` on a test
-  project (and `check_fonts.mjs` if the user asks for it).
+  project.
 - **Prove it.** `check.mjs` rejects uninstalled families, modified files (hash), non-OFL or missing licence
   files, stray font files (recognised by content, not only by extension), `local()` and `data:` fonts, and stray font
-  names. `check_fonts.mjs` — run only when the user asks for it — asks Chromium which font file drew every
-  visible glyph across the video (every 0.5 s and at each cue, elements created later and `::before`/`::after` text
-  included; captions on) and fails on any system font or on any web font whose source isn't an installed file; it also
-  checks that glyph outlines
-  came from installed font files and that every canvas text's family covers each of its characters. Run both
-  before hand-off.
+  names, and checks that glyph outlines (`js/glyphs.js`) came from installed font files. Run it before hand-off.
 
 ## Workflow
 
@@ -964,6 +971,12 @@ from `t` breaks seeking and makes takes differ): no standalone `gsap.to`, no `re
 Anything that finishes drawing **after** a seek — an image whose `src` changes with t, `new Image()`, an iframe, a
 Worker, `createImageBitmap` — is loaded once inside the async `define` (`await img.decode()`) or registered with
 `busy(() => …)` while it is still drawing, so a frame-by-frame render (`render.py`) waits for it (player-api.md §4).
+Whatever must line up with something drawn — a copy laid over a word, a mark on a glyph, a string flying from the code
+to the page — takes its place from the layout, read in `onFrame`: `textAt(el, root)` for text against text (the origin
+of its first drawn character), `box(el, root)` for elements; never from character counts,
+font metrics or a number tuned on one render: text is laid out differently on another machine (Linux rounds glyph
+advances to whole pixels, macOS doesn't), and the video is recorded on the user's (player-api.md §4, "Lining up with
+drawn text").
 Never put `text-shadow` (glow) on text that sits inside a clipping box (SplitText `mask`, rolling-digit
 columns, any `overflow: hidden`/`clip-path`/`mask-image` ancestor): every char's glow is cut at its box and
 shows as **faint coloured rectangles behind the letters**. Glow with `filter: drop-shadow()` on an element
@@ -994,7 +1007,10 @@ node $S/blender_mcp.mjs stop
 - On ARM Linux (Docker on Apple silicon) the official x86_64 Blender runs through Rosetta with a
   user-space runtime — setup handles it.
 - Asset scripts are idempotent, return `result` (use `stats()`), export with `export_glb()`; keep
-  `.py`, `.blend`, `.glb` in `assets3d/`. Tell the user in one line before the first Blender download.
+  `.py`, `.blend`, `.glb` in `assets3d/`; paths start from `PROJECT` (set by `blender_mcp.mjs`), and they write only
+  into `assets3d/` and `screenshots/blender/`. Tell the user in one line before the first Blender download.
+- In a container whose host server has Blender, `run` goes to the host: a fresh Blender per script, always inside a very
+  conservative sandbox checked at the server's start (blender-mcp.md §10b); otherwise Blender runs in the container.
 - **Agents building assets at the same time: one Blender each, on its own `--port`** (on every command), with its
   own call log and asset names; `status --port N` before the first `run`, because a script's `reset_scene()` wipes
   whatever Blender it reaches.
@@ -1035,22 +1051,17 @@ node <skill>/scripts/stills.mjs <dir> --out media/render-stills --fps 60 --scale
 
 # automatic checks — they measure and draw no picture; each prints the render.py command for the moment it reports
 node <skill>/scripts/check.mjs <dir>                       # static: syntax, cues/#ids, determinism, every file accounted for, font names
-node <skill>/scripts/check_fonts.mjs <dir>                 # ONLY when the user asks: real Chromium, every glyph drawn by a catalogue font (slow: hours on a long 3D video)
 node <skill>/scripts/smoke.mjs <dir>                       # jsdom: runtime errors, visible scene/text per cue
-node <skill>/scripts/errscan.mjs <dir>                     # ONLY when the user asks: real Chromium, runtime errors, missing files, network requests, across the timeline (slow)
 node <skill>/scripts/snapshot.mjs <dir> --times 12.4,31 --seekcheck   # the routine use: the moments you changed — layout warnings + determinism
 node <skill>/scripts/snapshot.mjs <dir> --cues c05,c06     # the same for whole cues (start / middle / end)
-node <skill>/scripts/snapshot.mjs <dir>                    # ONLY when the user asks: layout warnings at every cue (slow on a long video)
-node <skill>/scripts/snapshot.mjs <dir> --overview --seekcheck   # ONLY when the user asks: every 2 s, each shot again in reverse and shuffled order (very slow)
-node <skill>/scripts/snapshot.mjs <dir> --safezone         # text inside the unsafe margins (9:16: platform UI) — with --times; every cue only when asked
-node <skill>/scripts/snapshot.mjs <dir> --perf             # JS per frame during playback (p95 well under 8 ms) — with --times; every cue only when asked
+node <skill>/scripts/snapshot.mjs <dir> --times … --safezone   # text inside the unsafe margins (9:16: platform UI)
 node <skill>/scripts/preview_art.mjs <dir> ART.sub --viewbox "…"  # one illustration module: determinism + errors (look: --art)
 node <skill>/scripts/wave.mjs <dir>                        # the sound as numbers (level per 50 ms, cues/clips marked) — you judge dead air
 node <skill>/scripts/wave.mjs <dir> --cue <id>             # one take as recorded, in seconds of the take — for a "cut"
 ```
 
 For a fix the user asked for, the gate is `check.mjs` + `smoke.mjs` (+ reading `wave.mjs` when relevant), with no
-sheets. The heavy work — `errscan.mjs`, `check_fonts.mjs`, `snapshot.mjs` over the whole video, range sheets, a sweep
+sheets. The heavy work — `snapshot.mjs` over long stretches, range sheets, a sweep
 of the whole video, the elevation pass — runs only when the user asks for it. The loop below is for work you do on your
 own and for moments the user asks you to look at.
 
@@ -1069,7 +1080,9 @@ own and for moments the user asks you to look at.
 - **No browser yet?** `node <skill>/scripts/setup_browser.mjs --check`, then without `--check`. It
   finds or downloads a headless Chromium and, on Linux, fetches missing libraries into
   ~/.cache/motion-video-deps (SHA256-verified, no sudo). Tell the user in one line before the first
-  download. Details, other platforms and troubleshooting: `references/browser-setup.md`. If no browser
+  download. In a container no browser is set up: the host's draws (the host server, installed with `install.mjs` and
+  recorded with `setup_browser.mjs --remote ws://host.docker.internal:47801/pw` — browser-setup.md §4). Details, other
+  platforms and troubleshooting: `references/browser-setup.md`. If no browser
   can run at all, do a layout pass by hand (motion-design.md §7), say the render wasn't seen, and ask
   the user for screenshots.
 - Headless Chromium can't judge smoothness (usually no GPU), audio by ear, or Safari — say so when you
@@ -1099,7 +1112,7 @@ user says so ("고도화해", or a note that a stretch is flat). Then read `refe
 Reply in the user's language with:
 - that the script passed the first-time-listener gates (the cold-listener review answered "clear" after your fixes), and
   every line the user wrote or dictated that the review flagged, with a proposed fix for them to decide;
-- the folder path and the two ways to a video file: `python3 render.py <folder>` (or without the argument inside the folder; an MP4 frame by frame, captions
+- the folder path and the two ways to a video file: `python3 render.py <folder> --fast --jobs 5` (or without the folder inside it; an MP4 frame by frame, captions
   on, `--res 480p` / `720p` / `4k` for 480p / 720p / 4K — the first run sets itself up), or play and screen-record: open `index.html` in Chrome (double-click works) —
   a black screen with one loading bar, then it plays at once; press **F** for fullscreen, start the screen recorder,
   then **R** (from the start). `index.html?warm` warms up first (paints the whole video once, on the second half of the
@@ -1128,14 +1141,13 @@ Reply in the user's language with:
 - the defaults you chose, the length, and anything unresolved (placeholder audio, takes the user reported).
 - the elevation (step 7b), if the user asked for it: rounds, the director's scores before → after on 연출 · 디자인 ·
   모션, the most visible changes with their before/after sheet paths, and what the director still wanted that was not
-  done. If not, one line offering it and the other heavy checks (whole-video snapshot, errscan, check_fonts), with what
+  done. If not, one line offering it and the other heavy checks (snapshot.mjs over long stretches), with what
   they cost.
 - what to read: `script.txt` (the script as plain text) and `storyboard.md` (the plan). When you researched, also point
   to `research.md` (sources) and list the facts you added beyond what the user gave you.
 - originality: all visuals, illustrations, effects and copy were made for this video; list any user-provided
   assets (provenance.json) and the cokacmotion techniques re-implemented (demo id and technique).
-- fonts: which catalogue fonts are used and their licences (all SIL OFL 1.1), confirmed by `check.mjs` (and by
-  `check_fonts.mjs` only if the user asked for it).
+- fonts: which catalogue fonts are used and their licences (all SIL OFL 1.1), confirmed by `check.mjs`.
   If the project folder itself is shared, the licence files in `fonts/` must stay with it.
 - how you verified it (render.py sheets you looked at) and what you could not check (smoothness, audio sync by ear,
   Safari), plus the paths of the latest render.py sheets so the user can see the same frames.

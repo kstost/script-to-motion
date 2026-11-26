@@ -14,7 +14,7 @@ every other reference is applied.
    피드백을 줄것이다."
    - When the user asks for a change, don't shoot sheets or measure the result.
    - Write the change and run the cheap gates (`check.mjs` and `smoke.mjs` — runtime errors and `console.error` in
-     jsdom — plus reading `wave.mjs` when sound changed). Heavy work runs only when the user asks for it — `errscan.mjs`, `check_fonts.mjs` (hours on a long 3D video), `snapshot.mjs` over the whole video, range sheets, a sweep of the whole video and the elevation pass (SKILL.md, **Heavy work waits for the user's word**).
+     jsdom — plus reading `wave.mjs` when sound changed). Heavy work runs only when the user asks for it — `snapshot.mjs` over long stretches, range sheets, a sweep of the whole video and the elevation pass (SKILL.md, **Heavy work waits for the user's word**).
    - Say what changed and where (time + cue id), and stop.
    - Use layouts that align by construction (flex, shared variables) so you don't need to measure.
 

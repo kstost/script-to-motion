@@ -105,8 +105,8 @@ To start a clip at a cue instead of t=0: `mixer.setTime(Math.max(0, t - cue('c05
 - Transparent canvas (`background` unset) → the page colour and grain show through.
 - Keep triangles ≲100k on screen, one canvas per scene at most, and hide scenes you're not using (scene()
   visibility stops the browser compositing them; also skip `s3d.render()` when the scene is hidden if it's heavy).
-- `snapshot.mjs --perf` reports JS time per frame; GPU cost isn't measurable on machines without a GPU
-  (screenshots use software rendering) — ask the user to watch 3D moves for smoothness.
+- Frame cost isn't measurable on machines without a GPU (screenshots use software rendering) — ask the user to watch
+  3D moves for smoothness (`index.html?watch` stops on every dropped frame).
 
 ## 5b. A Blender kit or set in a large scene
 

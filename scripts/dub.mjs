@@ -33,6 +33,7 @@ import vm from 'node:vm';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { launch, openPage, parseArgs } from './lib/browser.mjs';
 import { recordGenerated } from './lib/generated.mjs';
+import { hostFfmpeg, sharedRel, hostJob } from './lib/hostjobs.mjs';
 
 const opt = parseArgs();
 const dir = path.resolve(opt._[0] || '.');
@@ -60,7 +61,10 @@ if (opt.init) {
   process.exit(0);
 }
 
-const noTool = ['ffmpeg', 'ffprobe'].filter((t) => spawnSync(t, ['-version'], { stdio: 'ignore' }).error);
+// in a container the host's ffmpeg decodes, measures and masters (lib/hostjobs.mjs): the sound files are read there
+// from the shared folder, the mixes made here go up as raw PCM, the track comes back and is written here
+const ffHost = await hostFfmpeg('dub.mjs');
+const noTool = ffHost ? [] : ['ffmpeg', 'ffprobe'].filter((t) => spawnSync(t, ['-version'], { stdio: 'ignore' }).error);
 if (noTool.length) { console.error(`✖ ${noTool.join(' and ')} not found — dub.mjs measures and mixes the takes with ${noTool.length > 1 ? 'them' : 'it'}. Install ffmpeg (Mac: brew install ffmpeg; ffprobe comes with it), then run it again. Nothing was written.`); process.exit(2); }
 
 const dubScript = JSON.parse(fs.readFileSync(path.join(DUB, 'script.json'), 'utf8'));
@@ -80,13 +84,19 @@ if (ph.length && !opt.report) { console.error(`✖ ${ph.length} ${lang} line(s) 
 const GAP = 0.12;
 const LUFS = -16, LIMIT = 0.79;
 
-const browser = await launch();
+const browser = await launch(path.join(dir, 'index.html'));
 const page = await openPage(browser, dir);
 const info = await page.evaluate(() => ({ dur: window.__video.duration, audio: window.__media ? window.__media.audio() : [],
   cues: window.VIDEO_DATA.cues.map((c) => ({ id: c.id, start: c.start, end: c.end })) }));
 await browser.close();
 
-const decode = (file, sr, ch, ss, dur, af) => {
+const f32 = (b) => new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length - (b.length % 4)));
+const decode = async (file, sr, ch, ss, dur, af) => {
+  if (ffHost) {
+    if (af) throw new Error('dub.mjs: no filter on the host decode');
+    const p = { ...sharedRel(ffHost, file, 'dub.mjs'), rate: sr, channels: ch, ...(ss ? { ss } : {}), ...(dur ? { t: dur } : {}) };
+    return f32((await hostJob(ffHost, 'decode-audio', p)).body);
+  }
   const a = ['-v', 'error'];
   if (ss) a.push('-ss', String(ss));
   a.push('-i', file);
@@ -106,14 +116,16 @@ const mixInto = (mix, ch, sr, pcm, at, gain) => {
   const o = Math.round(at * sr) * ch;
   for (let i = 0; i < pcm.length && o + i < mix.length; i++) if (o + i >= 0) mix[o + i] += pcm[i] * (typeof gain === 'function' ? gain(Math.floor(i / ch) / sr) : gain);
 };
-const clipsInto = (mix, ch, sr) => {
+const clipsInto = async (mix, ch, sr) => {
   for (const c of info.audio) {
-    const pcm = decode(path.resolve(dir, c.file), sr, ch, c.in, c.dur).subarray(0, Math.round(c.dur * sr) * ch);   // clips with sound play at rate 1 (media.js)
+    const pcm = (await decode(path.resolve(dir, c.file), sr, ch, c.in, c.dur)).subarray(0, Math.round(c.dur * sr) * ch);   // clips with sound play at rate 1 (media.js)
     mixInto(mix, ch, sr, pcm, c.start, (lt) => volAt(c.vol, lt));
   }
 };
 
-const durOf = (f) => +execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], { encoding: 'utf8' });
+const durOf = async (f) => ffHost
+  ? +JSON.parse((await hostJob(ffHost, 'probe', sharedRel(ffHost, f, 'dub.mjs'))).body.toString('utf8')).format.duration
+  : +execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], { encoding: 'utf8' });
 const missing = info.cues.filter((c) => !fs.existsSync(path.join(DUB, 'audio', 'cues', `${c.id}.wav`))).map((c) => c.id);
 if (missing.length) { console.error(`✖ no ${lang} take for ${missing.join(', ')} — add the line to ${rel}/script.json and run tts.mjs ${rel} (--approved once the user decided to record the dub)`); process.exit(1); }
 const unread = dubData.cues.filter((c) => c.unreviewed).map((c) => c.id);
@@ -124,10 +136,12 @@ const scById = new Map(dubScript.cues.map((c) => [c.id, c]));
 const fmtT = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 const problems = [];
 let prevEnd = 0;
+const takeDur = new Map();
+for (const c of info.cues) takeDur.set(c.id, await durOf(path.join(DUB, 'audio', 'cues', `${c.id}.wav`)));
 const plan = info.cues.map((c, i) => {
   const next = i + 1 < info.cues.length ? info.cues[i + 1].start : info.dur;
   const file = path.join(DUB, 'audio', 'cues', `${c.id}.wav`);
-  const d = durOf(file);
+  const d = takeDur.get(c.id);
   let start = c.start, end = next - GAP, set = false;
   const room = (scById.get(c.id) || {}).room;
   if (room != null) {
@@ -171,29 +185,42 @@ if (long.length) { console.error(`✖ too long for their room: ${long.map((p) =>
 // narration level-matched to the original narration, then the footage, then mastering
 const SR = 48000, CH = 2;
 const narr = new Float32Array(Math.ceil(info.dur * SR) * CH);
-for (const p of plan) mixInto(narr, CH, SR, decode(p.file, SR, CH, 0, 0), p.start, 1);
+for (const p of plan) mixInto(narr, CH, SR, await decode(p.file, SR, CH, 0, 0), p.start, 1);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dub-'));
 const narrFile = path.join(tmp, 'narr.f32');
 fs.writeFileSync(narrFile, Buffer.from(narr.buffer));
-const loudness = (inArgs, af = '') => {
+// src: { file } (a sound file) or { raw } (raw PCM here, uploaded); pre: 'none' or 'dub-compressor'
+const loudness = async (src, pre = 'none') => {
+  if (ffHost) {
+    const p = src.file ? { ...sharedRel(ffHost, src.file, 'dub.mjs'), pre } : { raw: { rate: SR, channels: CH }, pre };
+    return JSON.parse((await hostJob(ffHost, 'loudness', p, src.file ? undefined : fs.readFileSync(src.raw))).body.toString('utf8')).lufs;
+  }
+  const inArgs = src.file ? ['-i', src.file] : ['-f', 'f32le', '-ar', String(SR), '-ac', String(CH), '-i', src.raw];
+  const af = pre === 'dub-compressor' ? `${COMP},` : '';
   const e = spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...inArgs, '-af', `${af}ebur128`, '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 }).stderr;
   return +/I:\s+(-?[\d.]+) LUFS/.exec(e.slice(e.lastIndexOf('Summary')))[1];
 };
-const origI = loudness(['-i', path.join(dir, 'audio/narration.wav')]);
-const dubI = loudness(['-f', 'f32le', '-ar', String(SR), '-ac', String(CH), '-i', narrFile]);
+const COMP = 'acompressor=threshold=0.1:ratio=3:attack=5:release=150:knee=4';
+const origI = await loudness({ file: path.join(dir, 'audio/narration.wav') });
+const dubI = await loudness({ raw: narrFile });
 const g = 10 ** ((origI - dubI) / 20);
 const mix = new Float32Array(narr.length);
 for (let i = 0; i < mix.length; i++) mix[i] = narr[i] * g;
-clipsInto(mix, CH, SR);
+await clipsInto(mix, CH, SR);
 const mixFile = path.join(tmp, 'mix.f32');
 fs.writeFileSync(mixFile, Buffer.from(mix.buffer));
 const raw = ['-f', 'f32le', '-ar', String(SR), '-ac', String(CH), '-i', mixFile];
-const COMP = 'acompressor=threshold=0.1:ratio=3:attack=5:release=150:knee=4';
-const measI = loudness(raw, `${COMP},`);
+const measI = await loudness({ raw: mixFile }, 'dub-compressor');
 const MASTER = `${COMP},volume=${(LUFS - measI).toFixed(2)}dB,alimiter=limit=${LIMIT}:attack=5:release=80:level=false`;
 const OUT = path.resolve(dir, opt.out || path.join('dub', lang, `${opt.name || 'video'}.${lang}.wav`));
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
-execFileSync('ffmpeg', ['-v', 'error', '-y', ...raw, '-af', MASTER, '-t', info.dur.toFixed(3), '-c:a', 'pcm_s16le', '-ar', String(SR), OUT]);
+if (ffHost) {
+  const p = { raw: { rate: SR, channels: CH }, filters: ['dub-compressor', { volumeDb: +(LUFS - measI).toFixed(2) }, { limit: LIMIT }],
+    t: +info.dur.toFixed(3), format: 'wav-s16', rate: SR };
+  fs.writeFileSync(OUT, (await hostJob(ffHost, 'audio-out', p, fs.readFileSync(mixFile))).body);
+} else {
+  execFileSync('ffmpeg', ['-v', 'error', '-y', ...raw, '-af', MASTER, '-t', info.dur.toFixed(3), '-c:a', 'pcm_s16le', '-ar', String(SR), OUT]);
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 recordGenerated([OUT], 'dub.mjs');   // generated.json: check.mjs accepts the track as the skill's own
 console.log(`${lang} narration ${dubI.toFixed(1)} → ${origI.toFixed(1)} LUFS (the original narration's level) · every line at its recorded speed`);

@@ -1,0 +1,214 @@
+#!/usr/bin/env node
+/**
+ * host-server.mjs — the host server: it runs on the machine around a container (Docker on a Mac) and does the skill's
+ * browser and ffmpeg work for the tools in the container (in a container they never run their own): the GPU draws
+ * (the host's Google Chrome with Metal), the host's ffmpeg decodes, encodes and mixes (VideoToolbox).
+ *
+ *   (on the host, in the skill's scripts/host)  node install.mjs       copies it OUTSIDE every shared folder (and npm ci)
+ *   (on the host)                               node "<installed folder>/host-server.mjs"   [--show]
+ *   (in the container, once)                    node <skill>/scripts/setup_browser.mjs --remote ws://host.docker.internal:47801/pw
+ *   It refuses to start from inside a shared folder, and refuses an ffmpeg, ffprobe or blender binary inside one: the
+ *   container can write those folders, so code or binaries there could be changed to run anything on the host.
+ *
+ * config.json, next to the installed copy (this machine's, not in the repo — config.example.json shows the form):
+ *   { "shared": ["/Users/me/shared"], "port": 47801, "ffmpeg": "/opt/homebrew/bin/ffmpeg" (optional),
+ *     "blender": "/Applications/Blender.app/Contents/MacOS/Blender" (optional) }
+ *   shared: the host folders the container mounts (Docker's file sharing). The container's tools open the video's
+ *   page from the host's copy of the files, so they must know where a container folder lives here.
+ *
+ * One port, five things on it:
+ *   GET /config     { playwright, ws, shared: [{ host, token }], ffmpeg, media, ffprobe, encoders, blender, blenderWhy }
+ *                   — at start a token file (.host-server-token,
+ *                   a random id) is written into each shared folder; the container finds which of its own folders holds
+ *                   the same file, so the pairing is read off the files themselves, wherever the container mounts them.
+ *                   The token files are removed when the server stops (only if they still hold its own token).
+ *   WebSocket /pw   passed through to the Playwright server inside (on a free loopback port). Every connection gets its
+ *                   own browser contexts in the one Chrome: tools running at the same time don't share pages, and one
+ *                   tool closing doesn't close the browser.
+ *   POST /video/…   the host's ffmpeg for a video file's frames (render.py <file> --screenshot): two fixed jobs, every
+ *                   value checked, frames streamed back — video.mjs.
+ *   POST /ffmpeg/<job>  the host's ffmpeg for everything else the tools do with sound and video (decode, loudness,
+ *                   mastering, MP3, probe, footage stills, playback copies, render.py's chunk encoding and joining):
+ *                   a fixed set of jobs, every value checked, the result streamed back — media.mjs.
+ *   POST /blender/run  an asset script (assets3d/<name>.py of a project) in a fresh background Blender inside a very
+ *                   conservative sandbox: no network, no GPU, no program but Blender, writes only the project's
+ *                   assets3d/ and screenshots/blender/ — blender.mjs. config.json "blender" names the binary.
+ * Everything answers only requests whose Host names a loopback address (localhost / 127.0.0.1 / [::1]) — Playwright's
+ * own rule against DNS rebinding: a web page can't make a browser send such a Host for another site, a tool can.
+ *
+ * Start-up order, so that a second copy started by mistake changes nothing: the port is taken first (if it is in use,
+ * the server stops before touching anything), then Chrome starts, then the token files are written (each to a temporary
+ * name, then renamed: a reader sees the old file or the new one, never half of one).
+ *
+ * --show opens a visible window, to watch what the tools do (the page keeps drawing when the window is covered).
+ * It listens on the host's loopback only; Docker Desktop's host.docker.internal reaches it, other machines don't.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import net from 'node:net';
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { findFfmpeg, videoJobs } from './video.mjs';
+import { findBlender, blenderJobs } from './blender.mjs';
+import { mediaJobs } from './media.mjs';
+import { spawnSync } from 'node:child_process';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const die = (m) => { console.error('✖ ' + m); process.exit(1); };
+const show = process.argv.includes('--show');
+export const TOKEN_FILE = '.host-server-token';
+
+// ---------- config.json ----------
+const cfgFile = path.join(here, 'config.json');
+if (!fs.existsSync(cfgFile)) die(`no ${cfgFile} — copy config.example.json to config.json and list the folders the container mounts`);
+let cfg;
+try { cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8')); } catch (e) { die(`${cfgFile}: ${e.message}`); }
+const shared = (cfg.shared || []).map((d) => path.resolve(d));
+if (!shared.length) die(`${cfgFile}: "shared" lists no folder`);
+for (const d of shared) if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) die(`${cfgFile}: ${d} is not a folder`);
+// the server and its config live outside every shared folder (install.mjs puts them there): a container can write a
+// shared folder, so code or a config it could change would run here with this user's rights at the next start
+const realShared = shared.map((d) => fs.realpathSync(d));
+const inShared = (p) => { const r = fs.realpathSync(p); return realShared.some((d) => r === d || r.startsWith(d + path.sep)); };
+if (inShared(here)) die(`this copy is inside a shared folder (${here}) — a container could change it. Install the host server outside: node install.mjs (in the skill's scripts/host), then start the installed copy`);
+for (const k of ['ffmpeg', 'blender']) if (cfg[k] && fs.existsSync(cfg[k]) && inShared(cfg[k])) die(`config.json "${k}": ${cfg[k]} is inside a shared folder — a container could replace it`);
+const port = Number(cfg.port || 47801);
+if (!Number.isInteger(port) || port < 1 || port > 65535) die(`${cfgFile}: "port" must be an integer 1–65535`);
+const version = createRequire(import.meta.url)('playwright-core/package.json').version;
+let ffmpeg;
+try { ffmpeg = findFfmpeg(cfg.ffmpeg); } catch (e) { die(e.message); }
+const video = videoJobs({ ffmpeg, shared });
+const ffprobe = ffmpeg && fs.existsSync(path.join(path.dirname(ffmpeg), 'ffprobe')) ? fs.realpathSync(path.join(path.dirname(ffmpeg), 'ffprobe')) : null;
+if (ffprobe && inShared(ffprobe)) die(`${ffprobe} is inside a shared folder`);
+const media = mediaJobs({ ffmpeg, ffprobe, shared });
+// the encoders the tools may ask for (render.py picks VideoToolbox when the host has it)
+const ENCODERS = ['h264_videotoolbox', 'hevc_videotoolbox', 'libx264', 'libx265', 'libmp3lame', 'aac'];
+const encoders = ffmpeg ? ENCODERS.filter((e) => new RegExp(`^\\s*V?A?[.A-Z]{5,6}\\s+${e}\\b`, 'm').test(
+  spawnSync(ffmpeg, ['-hide_banner', '-encoders'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } }).stdout || '')) : [];
+let blender = null, blenderProblem = null;   // a Blender that can't be used turns Blender jobs off — the server still starts
+try { blender = findBlender(cfg.blender); } catch (e) { blenderProblem = e.message; }
+const blend = blenderJobs({ blender, shared, skillDir: here, probePort: port });
+let blenderCheck = { ok: false, why: 'not checked yet' };
+
+// ---------- the front: /config, /video/… and the WebSocket, on one port ----------
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+const hostName = (h) => {
+  if (!h) return '';
+  h = h.toLowerCase();
+  if (h.startsWith('[')) return h.slice(0, h.indexOf(']') + 1);
+  return h.split(':')[0];
+};
+const allowed = (req) => LOOPBACK.has(hostName(req.headers.host));
+let innerPort = null;          // the Playwright server inside, once Chrome is up
+let tokens = [];               // [{ host, token }], once written
+const front = http.createServer(async (req, res) => {
+  if (!allowed(req)) { res.writeHead(403).end(); return; }
+  const { pathname } = new URL(req.url, 'http://localhost');
+  if (req.method === 'GET' && pathname === '/config') {
+    if (innerPort === null) { res.writeHead(503).end(); return; }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ playwright: version, ws: '/pw', shared: tokens, ffmpeg: !!ffmpeg,
+      blender: blend.enabled() ? blender.version : null, blenderWhy: blend.enabled() ? null : blenderCheck.why,
+      media: !!ffmpeg, ffprobe: !!ffprobe, encoders }));
+    return;
+  }
+  try { if (await video(req, res, pathname) || await media(req, res, pathname) || await blend.handle(req, res, pathname)) return; } catch { if (!res.headersSent) res.writeHead(500); res.end(); return; }
+  res.writeHead(404).end();
+});
+// no time limit on a request: an encode streams its frames up for as long as the chunk takes to draw, and a job runs as
+// long as its work does (Node's default would cut a request after 5 minutes). A client that goes away stops its job.
+front.requestTimeout = 0;
+front.on('upgrade', (req, socket, head) => {
+  if (!allowed(req) || new URL(req.url, 'http://localhost').pathname !== '/pw' || innerPort === null) {
+    socket.end(`HTTP/1.1 ${innerPort === null ? '503 Service Unavailable' : '403 Forbidden'}\r\n\r\n`);
+    return;
+  }
+  const up = net.connect(innerPort, '127.0.0.1', () => {
+    const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
+    for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      const k = req.rawHeaders[i];
+      lines.push(`${k}: ${k.toLowerCase() === 'host' ? 'localhost:' + innerPort : req.rawHeaders[i + 1]}`);
+    }
+    up.write(lines.join('\r\n') + '\r\n\r\n');
+    if (head && head.length) up.write(head);
+    socket.pipe(up).pipe(socket);
+  });
+  up.on('error', () => socket.destroy());
+  socket.on('error', () => up.destroy());
+});
+
+// 1. the port first: a second copy stops here, before Chrome or any file is touched
+await new Promise((ok) => {
+  front.once('error', (e) => die(e.code === 'EADDRINUSE' ? `port ${port} is in use — is the host server already running?` : `port ${port}: ${e.message}`));
+  front.listen(port, '127.0.0.1', ok);
+});
+
+// 2. Chrome, behind the Playwright server inside
+let inner;
+try {
+  inner = await chromium.launchServer({
+    channel: 'chrome',               // the host's Google Chrome
+    headless: !show,
+    host: '127.0.0.1',
+    port: 0,                         // a free port; only the front talks to it
+    wsPath: '/pw',
+    args: [
+      '--use-angle=metal', '--enable-gpu-rasterization', '--ignore-gpu-blocklist', '--enable-zero-copy',
+      // drawing never slows down: not when the window is covered, minimised or in the background
+      '--disable-gpu-vsync', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows', '--autoplay-policy=no-user-gesture-required',
+    ],
+  });
+} catch (e) {
+  front.close();
+  die(`Chrome did not start: ${String(e.message || e).split('\n')[0]}`);
+}
+
+// 3. Blender: only if a probe run shows the sandbox holding (sandbox-exec is deprecated by Apple — if it is gone or no
+//    longer holds, Blender jobs stay off and the container runs Blender itself; nothing ever runs unsandboxed)
+if (blender) {
+  console.log('checking the Blender sandbox …');
+  blenderCheck = await blend.check();
+} else blenderCheck = { ok: false, why: blenderProblem || 'no Blender configured (config.json "blender")' };
+
+// 4. the token files (atomic: a temporary name, then rename), and their removal when the server stops
+const writeAtomic = (file, text) => {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, text, { mode: 0o644 });
+  fs.renameSync(tmp, file);
+};
+let closing = false;
+const stop = async (code = 0) => {
+  if (closing) return;
+  closing = true;
+  for (const { host, token } of tokens) {
+    const f = path.join(host, TOKEN_FILE);
+    try { if (fs.readFileSync(f, 'utf8').trim() === token) fs.unlinkSync(f); } catch { /* already gone or another's */ }
+  }
+  front.close();
+  await inner.close().catch(() => {});
+  process.exit(code);
+};
+process.on('SIGINT', () => stop(0));
+process.on('SIGTERM', () => stop(0));
+try {
+  tokens = shared.map((dir) => {
+    const token = crypto.randomUUID();
+    writeAtomic(path.join(dir, TOKEN_FILE), token + '\n');
+    return { host: dir, token };
+  });
+} catch (e) {
+  console.error(`✖ could not write the token file: ${e.message}`);
+  await stop(1);
+}
+innerPort = Number(new URL(inner.wsEndpoint()).port);
+
+console.log(`host server: ws://127.0.0.1:${port}/pw · playwright-core ${version}${show ? ' · window shown' : ''}`);
+for (const d of shared) console.log(`  shared: ${d}`);
+console.log(`  ffmpeg: ${ffmpeg ? `${ffmpeg} · encoders: ${encoders.join(', ') || 'none of the ones the tools use'}${ffprobe ? '' : ' · no ffprobe'}` : 'none — install it: brew install ffmpeg (the tools in a container need it)'}`);
+console.log(`  blender: ${blenderCheck.ok ? `${blender.version} · sandbox checked and holding (no network, no GPU, no other program, writes only assets3d/ and screenshots/blender/)` : `off — ${blenderCheck.why}`}`);
+if (blenderCheck.denied && blenderCheck.denied.length) console.log(`  the sandbox refused during the check: ${blenderCheck.denied.slice(0, 12).join(' | ')}`);
+console.log(`in the container, once: node <skill>/scripts/setup_browser.mjs --remote ws://host.docker.internal:${port}/pw`);

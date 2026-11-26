@@ -10,7 +10,7 @@ what ends up in the video file. This is the loop that turns "it should look righ
 > - **A fix the user asks for:** implement it in code straight away. Don't shoot or measure it
 >   ("실측보다는 코드로 바로 구현한다. 확인은 사용자가 하고 피드백을 줄것이다"). Run the cheap gates (`check.mjs`,
 >   `smoke.mjs`; read `wave.mjs` when sound or timing changed), say what changed at which time and
->   cue id, and hand over (references/collaboration.md). `errscan.mjs` and `check_fonts.mjs` run only when the user asks for them.
+>   cue id, and hand over (references/collaboration.md).
 > - **When the user asks you to look** (or pastes the player's **A** or **W** command), run it and open the sheets.
 >
 > **render.py --screenshot is the only way you look at the picture — absolute** (SKILL.md → Looking at the picture;
@@ -66,8 +66,7 @@ the player's **S** key copies, so you and the user name the same moment. A tile 
 own, because an image viewer shrinks a wide sheet and the detail would be lost again.
 
 **Debugging is looking too.** Something missing, a wrong colour, a glitch you can't explain: shoot the moment
-(`--at T --res 1080p`, then `--crop` on the spot) and measure with the checks; `errscan.mjs` (errors and missing
-files across the timeline) runs only when the user asks for it. A probe script that takes a screenshot is never the way, however quick it seems. The captions are on, as in the MP4.
+(`--at T --res 1080p`, then `--crop` on the spot) and measure with the checks. A probe script that takes a screenshot is never the way, however quick it seems. The captions are on, as in the MP4.
 
 **Footage first.** When the video places clips, cut their render frames once before the first sheet:
 `node <skill>/scripts/stills.mjs <dir> --out media/render-stills --fps 60 --scale 0.4444` (render.md §5; render.py
@@ -136,9 +135,9 @@ No browser yet? See browser-setup.md (`node <skill>/scripts/setup_browser.mjs`);
 These measure and write no picture. Read what they report; every warning ends with a `look:` line, the render.py
 command for those moments: run it and open the sheet.
 
-Run them on the moments you built or changed (`--times`, `--cues`). Over the whole video — no `--times`/`--cues`, or
-`--overview` — they are heavy work (on a long 3D video, many minutes to hours) and run only when the user asks for it
-(SKILL.md, **Heavy work waits for the user's word**).
+Run them on the moments you built or changed: `snapshot.mjs` needs `--times` or `--cues` and has no whole-video sweep.
+Each moment is a seek that renders the page (3D included) and `--seekcheck` triples the count, so naming many moments
+is heavy work that waits for the user's word (SKILL.md, **Heavy work waits for the user's word**).
 
 ```bash
 S=<skill>/scripts
@@ -146,9 +145,6 @@ node $S/snapshot.mjs <dir> --times 12.4,31 --seekcheck   # the moments you chang
 node $S/snapshot.mjs <dir> --cues c05,c06 --seekcheck    # whole cues (start / middle / end)
 node $S/snapshot.mjs <dir> --times … --safezone          # text inside the unsafe margins (9:16: the platform UI)
 node $S/snapshot.mjs <dir> --times … --captions          # layout warnings with the captions on
-node $S/snapshot.mjs <dir> --times … --perf              # JS cost per frame during playback
-# ONLY when the user asks: every cue (no --times/--cues) · --overview --seekcheck (every 2 s, each shot again in
-# reverse and shuffled order)
 ```
 
 Layout warnings, measured by the browser on what is actually visible (clipping and masks taken into account):
@@ -175,9 +171,9 @@ pixels. Add `--crop` around the box and `--res 4k` to see it closer.
 A difference means something depends on what was played before or on the path of seeks: accumulated state,
 `Math.random` or `Date`, a cache that skips a needed write, or a timeline callback. Never ship with one.
 
-Also read the console errors — a page error means some animation never ran. `errscan.mjs` (run only when the user
-asks for it) also lists every file the page asked for and didn't get (a missing `js/art/*.js`, `<img>`, stylesheet) and footage whose stills haven't been cut
-(run `stills.mjs`).
+Also read the console errors — a page error means some animation never ran (`smoke.mjs` and `render.py` report them).
+A file the page loads that is missing (a `js/art/*.js`, `<img>`, stylesheet) fails `check.mjs`, and so does footage whose
+stills haven't been cut (run `stills.mjs`).
 
 ## 5. Checking sync
 
@@ -237,9 +233,8 @@ python3 <dir>/render.py <dir>/media/master/<file>.mp4 --screenshot --at 14.2 --c
 
 - **Fine detail** is not a limit: a default tile is 480p, so shoot small type, a glyph's shape or 4K sharpness with
   `--at T --res 1080p` or `--at T --crop X,Y,W,H --res 4k`.
-- **Smoothness**: headless machines usually have no GPU. `snapshot.mjs --perf` shows JS cost per frame during
-  playback (sequential 1/30 s steps — keep p95 well under ~8 ms) and, separately, random-seek cost (scrubbing; often
-  several times higher and not what the recording sees). Compositing/GPU cost is only visible on the user's machine.
+- **Smoothness**: headless machines usually have no GPU, so playback cost is only visible on the user's machine:
+  `index.html?watch` stops on every dropped frame with a red screen (player-api.md).
 - **Audio**: you can't hear takes; you read them as numbers (`wave.mjs`). Word times are estimates until you set them (`at`).
 - **Safari/Firefox** differences (clip-path, text stroke, fonts).
 

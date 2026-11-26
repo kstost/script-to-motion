@@ -57,9 +57,70 @@ Nothing is written outside the user's cache unless `--system` is used.
 
 ## 4. Container specifics
 
-- **No sandbox** (user namespaces blocked): Playwright launches Chromium with `--no-sandbox` by default. Fine for local files.
-- **Small `/dev/shm`** (Docker's 64 MB): Playwright passes `--disable-dev-shm-usage`. Fine.
-- **No GPU**: software rendering. Screenshots are exact; smoothness can't be judged here.
+- **In a container: the host's browser and ffmpeg, never the container's.** In a container (Docker's `/.dockerenv`,
+  Podman's `/run/.containerenv`) the skill runs no browser and no ffmpeg of its own: the host server on the machine
+  around it does that work, on that machine's GPU (Chrome with Metal on a Mac) and with its ffmpeg (VideoToolbox).
+  A container has no GPU — its browser would draw WebGL on the CPU, several times slower (a 30-minute 3D video: ~4 s
+  per seek there, 0.03–0.2 s on an M3 Pro) — and its ffmpeg has no hardware encoder. Node-only work stays in the
+  container. Outside a container everything runs on the machine itself and the remote setup is ignored.
+  1. **Install it on the host, outside every shared folder** (the user, on the host):
+     ```bash
+     cd <skill>/scripts/host && node install.mjs        # → ~/Library/Application Support/script-to-motion/host (--dir to choose)
+     ```
+     Why outside: the container can write every folder it shares with the host. Code or a config.json there could be
+     changed from the container, and the next start would run that on the host with the user's rights. So the server
+     refuses to start from inside a shared folder and refuses an `ffmpeg`, `ffprobe` or `blender` binary inside one.
+     `install.mjs` copies the server files, lists each with its sha256 and whether it changed (read it before starting
+     a new version), runs `npm ci` for its own `playwright-core`, and on the first install puts a `config.json` there
+     (the one next to install.mjs, or `config.example.json`), shown so you can check it:
+     `{ "shared": [the host folders the container mounts], "port": 47801, "ffmpeg": "…" (optional), "blender": "…" (optional) }`.
+     Run it again after the skill's `scripts/host` changes; the installed copy changes only then.
+  2. **Start it** and keep it running (a terminal, or a login item): `node "<installed folder>/host-server.mjs"`
+     (`--show`: a visible window, to watch it work). Started twice, the second copy stops before touching anything.
+  3. **In the container, once:**
+     ```bash
+     node <skill>/scripts/setup_browser.mjs --remote ws://host.docker.internal:47801/pw
+     ```
+     The server answers `/config` with its shared folders, each with a token file it wrote there at start; the folder
+     here that holds the same token file is the same folder, so the pairing (`/shared` here = `/Users/…` on the Mac) is
+     read off the files, wherever the container mounts them (`--map HERE=THERE` sets it by hand). The host's browser
+     then reads the token file through the host path, the WebGL renderer is checked (`ANGLE Metal Renderer: …`), and it
+     all goes into `~/.cache/motion-video-deps/remote-browser.json` (`--remote off` removes it). In a container,
+     `setup_browser.mjs` without `--remote` installs only the npm packages and points here: no browser is set up.
+
+  What runs there:
+  - **Pages**: `snapshot.mjs`, `render.py` (sheets, `--art`, MP4 frames), `wave.mjs`, `stills.mjs`, `dub.mjs`,
+    `preview_art.mjs` open the video's page in the host's Chrome from the host's copy of the files and say which
+    browser drew. render.py's sheet page and its fonts come from this machine's server, relayed through the connection;
+    `--art`'s page and preview_art's page are written into the project for the run (a hidden file, removed at the end).
+  - **ffmpeg, as fixed jobs**: `POST /video/report` and `/video/frames` (`scripts/host/video.mjs`: a video file's sheets,
+    VideoToolbox first) and `POST /ffmpeg/<job>` (`scripts/host/media.mjs`): `decode-audio` (wave.mjs, render.py's clip
+    sound, dub.mjs), `loudness` and `audio-out` (dub.mjs's measuring and mastering, tts.mjs's MP3), `report` and
+    `probe` (render.py, media_info.mjs, dub.mjs), `stills` (stills.mjs), `playback-copy` (media_info.mjs --copy),
+    `encode-video` and `assemble` (render.py's MP4). An MP4 render streams each chunk's frames up to the host's ffmpeg
+    as they are drawn (VideoToolbox when the host has it; `/config` lists its encoders); the chunks are written into
+    the project's `.render-work/<key>/` (a shared folder, so the host's ffmpeg can join them with the narration and the
+    clips' sound) and removed when the movie is made. check.mjs passes over that folder.
+  - **How it stays safe**: these are the only commands the server runs, and nothing in a request becomes command text.
+    A file is a path relative to a shared folder (no leading `/`, no backslash or control character, no empty, `.` or
+    `..` segment, an extension of the job's kind, its real path still inside the folder); everything else is a JSON
+    number in range, a boolean, or a choice looked up in a table. ffmpeg runs without a shell, reads local files and
+    the request's own upload only (`-protocol_whitelist file,pipe`), through the demuxers the job needs
+    (`-format_whitelist`: no playlist or concat list that opens other files), writes only into a private temporary
+    folder made for the request, and the result goes back in the response: the host writes nothing into a shared
+    folder but its token files. A job runs as long as its work takes (no time limit); a client that goes away stops it.
+  - **No fallback**: a tool that needs the browser or ffmpeg and finds no host server, an older one (no ffmpeg jobs),
+    or another Playwright version stops and says how to start or update it (Node tools exit with 5). Nothing then
+    runs on the container's CPU instead.
+  - **At the same time**: each browser connection has its own contexts, each request its own temporary folder; ffmpeg
+    jobs run as many at once as the host has cores, the rest wait their turn (tested: an MP4 with `--jobs 5`,
+    snapshot, a video file's sheet and ten frame requests at once).
+  - **Blender**: with `"blender"` in config.json the host server also runs asset scripts in a fresh Blender, always
+    inside a very conservative sandbox (blender-mcp.md §10b); the sandbox is checked at the server's start and Blender
+    jobs stay off unless it holds. Installing Blender on the Mac for it (no MCP add-on there): `scripts/host/BLENDER.md`.
+  It listens on the host's loopback only (`host.docker.internal` reaches it) and, like Playwright's own server, answers
+  only a loopback `Host` header (the tools send one; a web page can't). Its `playwright-core` must share the minor
+  version of `scripts/package.json` and of render.py's Python Playwright.
 - **No fonts / no CJK fonts**: pages must carry their own fonts (new_project.mjs installs the SIL OFL 1.1 core fonts into `fonts/`). If a page relies on
   system fonts, text renders as boxes — install fonts in user space: copy `.ttf/.otf` into `~/.local/share/fonts`
   and run `fc-cache -f`. `snapshot.mjs` embeds Pretendard for its own labels.

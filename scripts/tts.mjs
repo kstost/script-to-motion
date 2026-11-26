@@ -61,6 +61,7 @@ import { spawnSync } from 'node:child_process';
 import { scriptSignature } from './lib/scriptsig.mjs';
 import { recordGenerated, readRecord, projectOf } from './lib/generated.mjs';
 import { SKILL_ENV, fromEnvFile } from './lib/env.mjs';
+import { hostFfmpeg, hostJob, sharedRel } from './lib/hostjobs.mjs';
 
 const API = 'https://api.fish.audio/v1/tts';
 const SR = 44100;
@@ -499,9 +500,19 @@ fs.writeFileSync(wavPath, wavBuffer(mix));
 if (fs.existsSync(mp3Path)) fs.unlinkSync(mp3Path);
 
 let runtimeAudio = 'audio/narration.wav';
-const ff = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', wavPath, '-codec:a', 'libmp3lame', '-b:a', '192k', mp3Path]);
-if (!ff.error && ff.status === 0) runtimeAudio = 'audio/narration.mp3';
-else console.warn('⚠ ffmpeg unavailable or failed — the player will use narration.wav');
+// narration.mp3 (what the player streams): the host's ffmpeg in a container (lib/hostjobs.mjs), else the one here
+const ffHost = await hostFfmpeg('tts.mjs', { optional: true });
+if (ffHost) {
+  try {
+    const { body } = await hostJob(ffHost, 'audio-out', { ...sharedRel(ffHost, wavPath, 'tts.mjs'), filters: [], format: 'mp3-192' });
+    fs.writeFileSync(mp3Path, body);
+    runtimeAudio = 'audio/narration.mp3';
+  } catch (e) { console.warn(`⚠ the host's ffmpeg could not make narration.mp3 (${e.message}) — the player will use narration.wav`); }
+} else if (ffHost === null) {
+  const ff = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', wavPath, '-codec:a', 'libmp3lame', '-b:a', '192k', mp3Path]);
+  if (!ff.error && ff.status === 0) runtimeAudio = 'audio/narration.mp3';
+  else console.warn('⚠ ffmpeg unavailable or failed — the player will use narration.wav');
+} else console.warn('⚠ the player will use narration.wav');
 recordGenerated([...timeline.map((c) => path.join(cueDir, `${c.id}.wav`)), wavPath, ...(fs.existsSync(mp3Path) ? [mp3Path] : [])], 'tts.mjs');
 
 // ---------- write js/cues.js ----------

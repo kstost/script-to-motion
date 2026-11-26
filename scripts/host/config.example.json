@@ -1,0 +1,6 @@
+{
+  "shared": ["/Users/me/shared"],
+  "port": 47801,
+  "ffmpeg": "/opt/homebrew/bin/ffmpeg",
+  "blender": "/Applications/Blender.app/Contents/MacOS/Blender"
+}

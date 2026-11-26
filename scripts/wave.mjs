@@ -32,6 +32,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 import { launch, openPage, parseArgs } from './lib/browser.mjs';
+import { hostFfmpeg, hostJob, sharedRel } from './lib/hostjobs.mjs';
 
 const opt = parseArgs();
 const dir = path.resolve(opt._[0] || '.');
@@ -100,8 +101,9 @@ if (opt.cue || opt.unreviewed) {
   process.exit(0);
 }
 
-if (spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).error) die('ffmpeg not found — wave.mjs decodes the narration and the clips\' sound with it (Mac: brew install ffmpeg). Nothing was measured.');
-const browser = await launch();
+const ffHost = await hostFfmpeg('wave.mjs');   // in a container the host's ffmpeg decodes (lib/hostjobs.mjs)
+if (!ffHost && spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).error) die('ffmpeg not found — wave.mjs decodes the narration and the clips\' sound with it (Mac: brew install ffmpeg). Nothing was measured.');
+const browser = await launch(path.join(dir, 'index.html'));
 const page = await openPage(browser, dir);
 const info = await page.evaluate(() => ({ dur: window.__video.duration, audio: window.__media ? window.__media.audio() : [],
   cues: window.VIDEO_DATA.cues, audioFile: window.VIDEO_DATA.audio, narration: window.VIDEO_DATA.narration !== false }));
@@ -111,7 +113,15 @@ await browser.close();
 const from = Math.max(0, +(opt.from || 0)), to = Math.min(info.dur, opt.to != null ? +opt.to : info.dur);
 if (!(to > from)) die(`the range is empty (the video is ${info.dur.toFixed(2)} s)`);
 const SR = 16000, n = Math.round((to - from) * SR), mix = new Float32Array(n);
-const decode = (file, ss, dur) => {
+const decode = async (file, ss, dur) => {
+  if (ffHost) {
+    let body;
+    try { ({ body } = await hostJob(ffHost, 'decode-audio', { ...sharedRel(ffHost, file, 'wave.mjs'), ss: Math.max(0, ss), t: dur, rate: SR, channels: 1 })); } catch (e) {
+      die(`the host's ffmpeg could not decode ${path.relative(dir, file) || file}: ${e.message} — nothing was measured`);
+    }
+    const ab = body.buffer.slice(body.byteOffset, body.byteOffset + body.length - (body.length % 4));
+    return new Float32Array(ab);
+  }
   const a = ['-v', 'error', '-ss', String(ss), '-i', file, '-t', String(dur), '-f', 'f32le', '-ac', '1', '-ar', String(SR), '-'];
   let buf;
   try { buf = execFileSync('ffmpeg', a, { maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (err) {
@@ -128,7 +138,7 @@ const volAt = (v, lt) => {
 const narrationFile = path.join(dir, 'audio/narration.wav');
 const withNarration = !opt['no-narration'];
 if (withNarration && fs.existsSync(narrationFile)) {
-  const s = decode(narrationFile, from, to - from);
+  const s = await decode(narrationFile, from, to - from);
   for (let i = 0; i < Math.min(n, s.length); i++) mix[i] += s[i];
 }
 const clips = [];
@@ -136,7 +146,7 @@ for (const c of info.audio) {
   const a = Math.max(from, c.start), b = Math.min(to, c.start + c.dur);
   if (b <= a) continue;
   clips.push(c);
-  const s = decode(path.resolve(dir, c.file), c.in + (a - c.start) * c.rate, (b - a) * c.rate);
+  const s = await decode(path.resolve(dir, c.file), c.in + (a - c.start) * c.rate, (b - a) * c.rate);
   const o = Math.round((a - from) * SR);
   for (let i = 0; i < s.length && o + i < n; i++) mix[o + i] += s[i] * Math.min(1, Math.max(0, volAt(c.vol, a - c.start + i / SR)));
 }

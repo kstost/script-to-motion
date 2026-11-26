@@ -74,8 +74,8 @@ M.clip(B.world, 'rec_frames', { x: 0, y: 0, w: B.vw, h: B.vh, start: cue('fr01')
 
 ## 4. Review mode: stills for headless Chromium
 
-Headless Chromium can't decode H.264. With `?stills` (and in every review tool: snapshot.mjs, check_fonts.mjs,
-errscan.mjs) `media.js` shows JPEG frames instead. Cut them after adding or moving a placement:
+Headless Chromium can't decode H.264. With `?stills` (and in every review tool: snapshot.mjs) `media.js` shows JPEG
+frames instead. Cut them after adding or moving a placement:
 
 ```bash
 node <skill>/scripts/stills.mjs <dir>            # media/stills/<placement id>/00001.jpg … at 10 fps, half size
@@ -93,7 +93,7 @@ video, shoot the project
 (visual-review.md); render.py films them from `media/render-stills`, which `stills.mjs <dir> --out media/render-stills
 --fps 60 --scale 0.4444` cuts for sheets.
 
-`errscan.mjs` and `check.mjs` fail while a placed clip has no stills, or when any file the page loads is missing.
+`check.mjs` fails while a placed clip has no stills, or when any file the page loads is missing.
 Cut the stills before running them. Only the clips' own playback copies, which review mode leaves unloaded on purpose,
 are ignored.
 

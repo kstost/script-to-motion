@@ -155,6 +155,52 @@
     });
   }
 
+  /** el's layout box in root's coordinates (ctx.box). offsetLeft/Top count from the offset parent's padding edge: each
+   *  parent's border (clientLeft/Top) is added on the way up; scrolled ancestors move what they hold */
+  function layoutBox(el, root) {
+    const sum = (e, stop) => {
+      let x = 0, y = 0;
+      for (let n = e; n && n !== stop; n = n.offsetParent) {
+        x += n.offsetLeft || 0; y += n.offsetTop || 0;
+        const p = n.offsetParent;
+        if (p && p !== stop) { x += p.clientLeft || 0; y += p.clientTop || 0; }
+      }
+      for (let a = e.parentElement; a && a !== stop; a = a.parentElement) { x -= a.scrollLeft || 0; y -= a.scrollTop || 0; }
+      return { x, y };
+    };
+    let n = el;
+    while (n && n !== root) n = n.offsetParent;
+    let p;
+    if (n) p = sum(el, root);
+    else {                                          // root is not on el's offset-parent chain: both measured from the page
+      const a = sum(el, null), r = sum(root, null);
+      p = { x: a.x - r.x - (root.clientLeft || 0), y: a.y - r.y - (root.clientTop || 0) };
+    }
+    return { x: p.x, y: p.y, w: el.offsetWidth || 0, h: el.offsetHeight || 0 };
+  }
+  /** the origin of el's first drawn character (ctx.textAt): an empty inline span set just before it — once, kept, no
+   *  width — has exactly that glyph box, whatever box the text itself sits in */
+  function textOrigin(el, root) {
+    let t = el && el.nodeType === 3 ? el : null;
+    if (!t && el) {
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT,
+        { acceptNode: (n) => (/\S/.test(n.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+      t = w.nextNode();
+    }
+    if (!t) { const b = layoutBox(el, root); return { x: b.x, y: b.y, h: b.h }; }
+    const lead = t.data.search(/\S/);
+    if (lead > 0) t = t.splitText(lead);           // leading spaces stay where they are; the probe sits after them
+    let probe = t.previousSibling;
+    if (!(probe && probe.nodeType === 1 && probe.hasAttribute('data-vp-origin'))) {
+      probe = document.createElement('span');
+      probe.setAttribute('data-vp-origin', '');
+      probe.setAttribute('aria-hidden', 'true');
+      t.parentNode.insertBefore(probe, t);
+    }
+    const b = layoutBox(probe, root);
+    return { x: b.x, y: b.y, h: b.h };
+  }
+
   function buildContext() {
     const cueList = DATA.cues.map(makeCue);
     const byId = new Map(cueList.map((c) => [c.id, c]));
@@ -187,6 +233,19 @@
         if (to != null) tl.set(el, { visibility: 'hidden' }, to);
         return el;
       },
+      /** where `el` sits in the layout, in `root`'s coordinates (default: the stage, in stage px): { x, y, w, h }.
+       *  Transforms are not applied (an element mid-tween, a 3D-mapped screen, a camera move don't change it), so two
+       *  elements under the same transformed parent compare directly. Anything that must line up with something drawn —
+       *  a copy laid over a word, a mark on a glyph, an arrow to a line — takes its place from this, read when it is drawn
+       *  (in onFrame), never from character counts, font metrics or numbers tuned on one render: text is laid out
+       *  differently on another machine (Linux rounds glyph advances to whole pixels, macOS doesn't), and the video is
+       *  recorded on the user's. Wrap the part you need (a word inside a line) in its own <span> and measure that. */
+      box(el, root = stage) { return layoutBox(el, root); },
+      /** where the first character of `el`'s text is drawn, in `root`'s coordinates: { x, y, h } — the top-left of its
+       *  glyph box (the font's ascent to descent at that size; leading spaces skipped). Compare text with text this way:
+       *  the same words in an inline span, an inline-block and a block have different boxes (line-height), but the same
+       *  text origin. A copy laid over drawn text puts its own textAt on the drawn one's. */
+      textAt(el, root = stage) { return textOrigin(el, root); },
       onFrame(fn) { frameFns.push(fn); },
       /** fn() → true while something still draws the current time asynchronously (a frame-by-frame render waits) */
       busy(fn) { busyFns.push(fn); },
@@ -713,7 +772,7 @@
       // `python3 render.py ` in the project folder, so no project name (references/render.md)
       const from = Math.max(0, t - 1), to = Math.min(duration, t + 1);
       // + a short note in parentheses for whoever it is pasted to (an agent); in a terminal, paste up to the parenthesis
-      const cmd = `--screenshot --from ${from.toFixed(2)} --to ${to.toFixed(2)} --gapframe 10 --fast --jobs 1 (check it with render.py from the script-to-motion skill)`;
+      const cmd = `--screenshot --from ${from.toFixed(2)} --to ${to.toFixed(2)} --gapframe 10 --fast --jobs 5 (check it with render.py from the script-to-motion skill)`;
       copyText(cmd).then((ok) => toast(ok ? TXT.shotCopied + ' · ' + clockText(from) + '–' + clockText(to) : TXT.copyFailed, 1400));
     }
     else if (is('KeyW', 'w', 'W')) {

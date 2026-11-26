@@ -13,7 +13,7 @@
  * the cue's start. An "at" set on another take is left out and reported: read the new take and set it again.
  *
  * when() returns the set time for those phrases. For any other phrase, and for placeholder cues (not recorded yet), it
- * estimates by character position; for a recorded cue the player says so once in the console (errscan.mjs reports it).
+ * estimates by character position; for a recorded cue the player says so once in the console.
  */
 import fs from 'node:fs';
 import path from 'node:path';

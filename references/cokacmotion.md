@@ -131,15 +131,15 @@ the user before adding any other sound.
 **Data.** Demos that use real map data (world-atlas, topojson) carry over as technique only. Draw a stylised map yourself
 (SKILL.md → Originality).
 
-**Weight.** The video plays live while the user records it, so every frame must render in real time: `snapshot.mjs --perf`,
-with p95 well under 8 ms of JS per frame. The library's "CPU 검증 프레임당" figure is a software-rendering time. A
+**Weight.** The video plays live while the user records it, so every frame must render in real time (the user checks
+with `index.html?watch`, which stops on every dropped frame). The library's "CPU 검증 프레임당" figure is a software-rendering time. A
 technique listed at hundreds of ms or more per frame must be made lighter before it goes in:
 - bake textures and sprites at build time and composite them per frame (player-api.md §4 Performance);
 - lower the simulation or shader resolution;
 - use fewer elements.
 
 **Determinism** is checked as for any project code: `check.mjs` (no `Math.random`, `Date`, `performance.now`, timers in
-`js/*.js`) and `snapshot.mjs --times … --seekcheck` on the moments the technique plays (over the whole video only
+`js/*.js`) and `snapshot.mjs --times … --seekcheck` on the moments the technique plays (over long stretches only
 when the user asks for it). `check.mjs` also fails on demo code pasted without porting
 (`defineDemo`, `_lib/stage.js`, `node_modules/`, `@fontsource`).
 

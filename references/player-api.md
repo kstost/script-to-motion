@@ -70,6 +70,8 @@ Video.define(({ tl, cue, cues, scene, onFrame, busy, rand, fitCanvas, stage, W, 
 | `scene(target, from, to)` | show `target` only in [from, to). Sets `visibility` only — opacity stays yours, so a scene's own fades never fight it and a backward seek can't leave a scene hidden. `to = null` → stays until the end. |
 | `onFrame(fn)` | `fn(t, redraw)` runs every frame and on every seek. For canvas, counters with formatting, procedural motion. Must be a pure function of `t` (plus state tweened on `tl`). `redraw` is true once after the window was resized or went fullscreen (the `fitCanvas` canvases were re-sized, which blanks them): code that skips drawing while its inputs haven't changed must draw then. |
 | `busy(fn)` | `fn()` → true while something still draws the current time asynchronously (e.g. an embedded demo that renders in a worker or over several frames). Only a frame-by-frame render (`?render`) reads it, through `Video.renderBusy()`: it waits, seeks to the same t again, then captures. Most videos never need it. |
+| `box(el, root = stage)` | where `el` sits in the layout, in `root`'s coordinates (stage px): `{ x, y, w, h }`. Transforms are not applied (a tween in flight, a 3D-mapped screen, a camera move), borders and scrolled parents are. Whatever must line up with something drawn — a copy laid over a word, a mark on a glyph, an arrow to a line, a string flying from the code to the page — takes its place from this (text from `textAt`), read in `onFrame` (recipe: §4 "Lining up with drawn text"). |
+| `textAt(el, root = stage)` | where the first character of `el`'s text is drawn: `{ x, y, h }` — the top-left of its glyph box. Text lines up with text through this (a copy over a word, a word flying to another), not through `box()`: the same words in an inline span, an inline-block and a block have different boxes but the same text origin. |
 | `rand(seed)` | deterministic PRNG (returns `() => 0..1`). |
 | `fitCanvas(canvas, w=W, h=H, max=3)` | sizes a `<canvas>` for the current output resolution and returns a 2D context already scaled to stage pixels. Re-fits on resize and fullscreen (that blanks it; the frame drawn right after passes `redraw = true` to `onFrame`). `max` caps the pixel ratio: a heavy full-frame canvas (hundreds of sprites) at `max = 2` keeps playback smooth on high-density screens. |
 | `stage, W, H` | the stage element and its logical size. |
@@ -112,11 +114,12 @@ seeking (debug scrubbing, `?t=`) or repeatability between the user's takes when 
 | `tl.call()`, `onComplete`, `onStart` | skipped or doubled when seeking | tween properties; derive in `onFrame` |
 | `will-change` | layer can stay low-res when the stage scales up (fullscreen/4K) | leave it off; GSAP handles layers |
 | `fetch`, modules, CDN URLs, remote fonts/images | break `file://` and offline playback | inline SVG, local files |
+| a position computed from text: `x0 + 19 * charWidth`, `lineTop + 2`, an offset tuned on a crop of one render | text is laid out differently on another machine — Linux rounds glyph advances to whole pixels, macOS doesn't (a monospace line of code came out about 4 % narrower on a Mac than in a Linux container) — and the video is recorded on the user's machine: a copy that sat exactly on its word here sits beside it there | `textAt()` / `box()` of what is drawn, read in `onFrame` (§4 "Lining up with drawn text") |
 | setting a playback rate in your code: `audio.playbackRate`, `video.playbackRate`, `defaultPlaybackRate`, an audio node's `playbackRate` | the narration (the TTS takes) and every clip with sound always play at 1× — the user's absolute rule; only the player's review keys change the speed, and R puts it back to 1× | leave the rate alone; a **silent** clip may get its own speed with `M.clip(…, { rate })` (footage.md); `check.mjs` errors on any playback rate in project code |
 | something that finishes drawing **after** a seek: an `<img>` whose `src` changes with t (a frame sequence), `new Image()`, an `<iframe>`, a `Worker`, `createImageBitmap` | in playback it catches up a frame later, unnoticed; a frame-by-frame render (`render.py`) captures the moment right after the seek — half-loaded, or the previous picture | load what is set once inside the async `define` (`await img.decode()`); for what changes with t register `busy(() => !img.complete)` (any test that is true while it still draws) — the render waits, seeks again, then captures. `js/media.js` already does this for footage frames |
 | TSL `time` / `deltaTime` / `frameId` in a shader (FX build) | runs on `performance.now()`: keeps moving while paused, differs per seek | `fx.uTime` (= t, set by `fx.render(t)`) — shader-fx.md §3 |
-| text with no installed font: `ctx.fillText` before setting `ctx.font` (default `10px sans-serif`), a generic-only stack (`font-family: sans-serif`), a `<button>`/`<input>` outside the template's inherit rule, SVG text in an `<img>` | the browser draws it with a system font — different per machine, not OFL | `ctx.font = "700 48px 'Pretendard', sans-serif"` before drawing; an installed family first in every stack; inline SVG; `check.mjs` (`check_fonts.mjs` only when the user asks) |
-| a system font in any stack (`system-ui`, Menlo, SF Mono, Arial…) or glyphs no bundled font covers (emoji) | differs per machine and may not be licensed for a published video; the recording won't match the verification | bundled OFL fonts only; SVG for icons; `check.mjs` (`check_fonts.mjs` only when the user asks) |
+| text with no installed font: `ctx.fillText` before setting `ctx.font` (default `10px sans-serif`), a generic-only stack (`font-family: sans-serif`), a `<button>`/`<input>` outside the template's inherit rule, SVG text in an `<img>` | the browser draws it with a system font — different per machine, not OFL | `ctx.font = "700 48px 'Pretendard', sans-serif"` before drawing; an installed family first in every stack; inline SVG; `check.mjs` |
+| a system font in any stack (`system-ui`, Menlo, SF Mono, Arial…) or glyphs no bundled font covers (emoji) | differs per machine and may not be licensed for a published video; the recording won't match the verification | bundled OFL fonts only; SVG for icons; `check.mjs` |
 | `fromTo(…, { immediateRender: false })` on an element that is already visible | before the tween starts, the element shows its **CSS default** (a full bar, a visible label), then snaps to the `from` state | `gsap.set(el, startState)` at build time, then `tl.to` / `fromTo` |
 | a start position in a stylesheet (`transform: translateX(-100%)`) on an element you then tween with `xPercent`/`x` | GSAP parses the CSS matrix into `x` **pixels** and adds your `xPercent` on top, so the element moves twice as far and ends where it should be hidden (covering the stage after a wipe) | no `transform` in CSS for GSAP-driven elements; `gsap.set(el, { xPercent: -100 })` at build time |
 | `text-shadow` (glow or soft shadow) on text inside a clipping box: SplitText `mask: 'chars' / 'words' / 'lines'` (each piece gets an `overflow: clip` wrapper), rolling-digit / odometer columns (`overflow: hidden` + mask), or any ancestor with `overflow: hidden/clip`, `clip-path` or `mask-image` | `text-shadow` is **inherited**, so every clipped char/digit draws its own glow and its box cuts it off at the edges: **faint coloured rectangles behind each character** (the wider the blur, the more visible). Easy to cause by accident: a glow on a shared class (`.num`, `.headline`) reaches text you split later | `text-shadow: none` on the clipped text; glow with `filter: drop-shadow(…)` on the split element or an ancestor that is not itself inside the clip — the filter shadows the already-clipped glyph shapes. See §5 "Glows on clipped text" |
@@ -178,6 +181,44 @@ plus `filter: drop-shadow()` on the parent is clean in both cases.
 - `drop-shadow` blur reads about 2–2.5× softer than the same `text-shadow` value: `drop-shadow(0 0 16px)` ≈ `text-shadow: 0 0 40px`.
 - The element carrying the filter must not itself be inside a clipping box, or the filtered glow is cut there instead.
 - Alternative when the glow must stay a text-shadow: don't mask that text (animate opacity/`y` without `mask`).
+
+### Lining up with drawn text (a copy lifts off a word, a string flies from the code to the page)
+
+The place comes from the layout of what is drawn, never from character counts, font metrics or a number tuned on one
+render: glyph advances differ between machines (Linux rounds them to whole pixels, macOS doesn't — a line of code came
+out about 4 % narrower on a Mac), and the video is recorded on the user's machine. Text lines up with text through
+`textAt()`, the origin of the first drawn character: the same words in an inline span, an inline-block and a block have
+different boxes (line-height), so comparing `box()`es of text leaves a copy a few pixels off — `textAt` doesn't. `box()` is
+for elements (a row, a window, a token's width). Give the copy the font of the text it covers (copy the computed style),
+keep it in the same root, and read everything in `onFrame` (the layout is settled there, and the result is a pure
+function of `t`):
+
+```js
+const word = editor.querySelector('.w'), target = page.querySelector('.w');   // the word in the code, the page's word
+const copy = document.createElement('div');
+copy.textContent = '안녕하세요';
+const cs = getComputedStyle(word);                                              // the font of the word it covers
+Object.assign(copy.style, { position: 'absolute', left: '0', top: '0', transformOrigin: '0 0', whiteSpace: 'pre',
+  fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight, letterSpacing: cs.letterSpacing });
+const root = screen;          // the element the word, the target and the copy all live in (or the stage)
+root.appendChild(copy);
+const k = parseFloat(getComputedStyle(target).fontSize) / parseFloat(cs.fontSize);  // the size it lands at
+const f = { p: 0 };
+tl.to(f, { p: 1, duration: 0.85, ease: 'power2.inOut' }, t);
+onFrame(() => {
+  const a = textAt(word, root), b = textAt(target, root), c = textAt(copy, copy), s = 1 + (k - 1) * f.p;
+  const x0 = a.x - c.x, y0 = a.y - c.y;                    // the copy's first character on the word's
+  const x1 = b.x - c.x * k, y1 = b.y - c.y * k;            // …and on the target's, at its size
+  gsap.set(copy, { x: x0 + (x1 - x0) * f.p, y: y0 + (y1 - y0) * f.p, scale: s });
+});
+```
+
+The copy lives in the same root as what it lines up with and every position is read in that root, so a camera move or
+a 3D-mapped screen moves the copy with them. When the copy holds more than the word (`"안녕하세요"` lifting off with its
+quotes), line up the copy's quote with the code's quote (`textAt` of each) as it lifts off, and its word with the
+page's word as it lands. The same holds for a highlight on a word, a caret, an arrow to a line: measure what is drawn,
+don't recompute where the font should have put it. (`textAt` keeps an empty, zero-width `<span data-vp-origin>` before
+the first character it measured.)
 
 ### Emphasis on the spoken word
 ```html
@@ -297,7 +338,7 @@ tl.to('#s09 .warn', { x: 12, ease: 'shake', duration: 0.6 }, 'c09');
   shows for 0.9 s) · `,` `.` ±1 frame when paused · Home/0 start · **R** restart+play at 1× ·
   F fullscreen · C captions (cue text; the choice is remembered in this browser) · **S copy position** ·
   **W copy the command for exactly this moment** (`--screenshot --at T --jobs 1 (check it with render.py from the
-  script-to-motion skill)`) · **A copy the contact-sheet command** for this moment (`--screenshot --from t−1 --to t+1 --gapframe 10 --fast --jobs 1
+  script-to-motion skill)`) · **A copy the contact-sheet command** for this moment (`--screenshot --from t−1 --to t+1 --gapframe 10 --fast --jobs 5
   (check it with render.py from the script-to-motion skill)` — the note is for an agent it is pasted to; in a terminal,
   paste up to the parenthesis after `python3 render.py ` in the project folder — references/render.md) · D debug bar
   (one row: the time in seconds as --from/--to take it, the timeline with the cue and line written inside, scrubber).

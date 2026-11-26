@@ -89,7 +89,7 @@ python3 ~/tools/render.py ~/videos/내영상 --screenshot --to 10
 한글 입력 상태에서도 동작하고, 화면에 「스크린샷 명령 복사됨 · 0:10.66–0:12.66」이 잠깐 뜹니다.
 
 ```
---screenshot --from 10.66 --to 12.66 --gapframe 10 --fast --jobs 1 (check it with render.py from the script-to-motion skill)
+--screenshot --from 10.66 --to 12.66 --gapframe 10 --fast --jobs 5 (check it with render.py from the script-to-motion skill)
 ```
 
 끝의 괄호는 에이전트에게 그대로 붙여 넣을 때를 위한 짧은 안내입니다. 에이전트에게 맡기면 이 줄을 붙여 넣기만 하면 되고,
@@ -99,13 +99,13 @@ python3 ~/tools/render.py ~/videos/내영상 --screenshot --to 10
 2. 터미널에서 영상 폴더로 가서 `python3 render.py `를 치고 붙여 넣은 뒤(괄호 부분은 지우고) 실행합니다.
    ```bash
    cd ~/videos/내영상
-   python3 render.py --screenshot --from 10.66 --to 12.66 --gapframe 10 --fast --jobs 1
+   python3 render.py --screenshot --from 10.66 --to 12.66 --gapframe 10 --fast --jobs 5
    ```
 3. `screenshots/`에 그 2초짜리 시트가 생깁니다(60fps면 12칸, 한 장).
 
 - 복사되는 명령에는 영상 폴더 이름이 없습니다. 그래서 **영상 폴더 안에서** 실행합니다.
 - 영상 처음·끝 근처에서는 구간이 0초와 영상 길이를 넘지 않게 맞춰집니다(예: 0.3초에서 누르면 `--from 0.00 --to 1.30`).
-- `--fast`(한 번만 찍기)와 `--jobs 1`(브라우저 1개)이 들어 있습니다. 더 꼼꼼히 보려면 붙여 넣은 뒤 `--fast`를 지우세요.
+- `--fast`(한 번만 찍기)와 `--jobs 5`(시트를 브라우저 5개까지 나눠 찍기 — 시트가 한 장이면 브라우저도 하나)가 들어 있습니다. 더 꼼꼼히 보려면 붙여 넣은 뒤 `--fast`를 지우세요.
 
 **`W` 키 — 그 순간 한 장만.** 구간 대신 **누른 그 순간 한 칸만** 찍는 명령이 복사됩니다. 화면에 「이 순간(--at) 스크린샷 명령 복사됨 · 0:11.66」이 잠깐 뜹니다.
 

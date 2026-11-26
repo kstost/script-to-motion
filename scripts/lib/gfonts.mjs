@@ -4,8 +4,8 @@
  * The repository sorts families by licence: ofl/<dir> (SIL Open Font License), apache/<dir>, ufl/<dir>. Only ofl/ is
  * accepted, and on top of that METADATA.pb must say license "OFL" and the family's OFL.txt must be the SIL OFL 1.1 text.
  * Everything is pinned: the google/fonts commit, and the sha256 of every installed file, recorded in the project's
- * fonts/fonts.lock.json. The files are copied unmodified with OFL.txt into fonts/<slug>/. check.mjs and check_fonts.mjs
- * accept exactly these files; a re-install reproduces them from the pinned commit.
+ * fonts/fonts.lock.json. The files are copied unmodified with OFL.txt into fonts/<slug>/. check.mjs
+ * accepts exactly these files; a re-install reproduces them from the pinned commit.
  */
 import fs from 'node:fs';
 import path from 'node:path';

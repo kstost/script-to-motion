@@ -1,4 +1,5 @@
-// Headless Chromium for the project tools that need the page (stills, wave, dub, errscan, thumbnail): the same browser
+// Headless Chromium for the project tools that need the page (stills, wave, dub, preview_art): the host's GPU browser
+// when the remote setup names one (Docker on a Mac), else the same browser
 // and libraries setup_browser.mjs recorded for snapshot.mjs, and the page opened in review mode (?stills: footage as
 // pre-extracted frames, no wall-clock playback).
 import fs from 'node:fs';
@@ -19,7 +20,7 @@ const OWN_TOOL = !!process.argv[1] && real(process.argv[1]).startsWith(real(path
 export const NO_PICTURE = 'script-to-motion: a picture of the video is taken only by render.py — python3 <dir>/render.py <dir> ' +
   '--screenshot (--at T,… — agents look at exact moments; --from/--to/--gapframe only when the user asks — --res 1080p|4k, --crop X,Y,W,H, --via SEC, --art NAME --viewbox …; a clip or an MP4: ' +
   'render.py <video file> --screenshot with --at/--res/--crop), then open the ' +
-  'sheet paths it prints. Measure with snapshot.mjs / errscan.mjs; never take or open a picture any other way (SKILL.md).';
+  'sheet paths it prints. Measure with snapshot.mjs; never take or open a picture any other way (SKILL.md).';
 function refusePictures(page) {
   const refuse = () => { throw new Error(NO_PICTURE); };
   for (const proto of [Object.getPrototypeOf(page), Object.getPrototypeOf(page.locator('html'))]) {
@@ -51,13 +52,84 @@ function guard(browser) {
   return browser;
 }
 
-export async function launch() {
+// ---------- the host's browser (a container: scripts/host/host-server.mjs) ----------
+// In a container the browser (and ffmpeg) run on the host, never here: the host server there draws on its GPU, and
+// setup_browser.mjs --remote records it in remote-browser.json ({ ws, paths: [[here, there], …] }). Outside a container
+// the browser here draws.
+export const REMOTE_CONFIG = path.join(os.homedir(), '.cache', 'motion-video-deps', 'remote-browser.json');
+/** running inside a container: Docker's /.dockerenv or Podman's /run/.containerenv (their documented markers) */
+export function inContainer() {
+  return fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv');
+}
+export const HOST_START = 'start it on the host: node install.mjs in the skill\'s scripts/host (installs or updates it outside the shared ' +
+  'folders), then node "<the installed folder>/host-server.mjs"; then here: node <skill>/scripts/setup_browser.mjs --remote ' +
+  'ws://host.docker.internal:47801/pw';
+/** the remote setup — in a container only (null outside one, or when it is not set up) */
+export function remoteConfig() {
+  if (!inContainer()) return null;
+  try {
+    const c = JSON.parse(fs.readFileSync(REMOTE_CONFIG, 'utf8'));
+    return c && c.ws ? c : null;
+  } catch { return null; }
+}
+/** the host's path of a file here (paths: [[here, there]]), or null when no mapped folder holds it */
+export function hostPath(file, cfg) {
+  for (const [a, b] of (cfg && cfg.paths) || []) {
+    if (file === a || file.startsWith(a.replace(/\/$/, '') + '/')) return b.replace(/\/$/, '') + file.slice(a.replace(/\/$/, '').length);
+  }
+  return null;
+}
+/** the path here of a file the host's browser named (the other way round); a path no mapped folder holds stays as it is */
+export function localPath(file, cfg) {
+  for (const [a, b] of (cfg && cfg.paths) || []) {
+    const t = b.replace(/\/$/, '');
+    if (file === t || file.startsWith(t + '/')) return a.replace(/\/$/, '') + file.slice(t.length);
+  }
+  return file;
+}
+/** in a container, the host's GPU browser for a page file here: { browser, url, cfg }. Never the browser here: when the
+ *  host can't draw it (not set up, the file in no folder the host shares, the server not answering) this stops and
+ *  says what to do. null outside a container (the browser here draws) */
+export async function hostBrowser(file, chromium) {
+  if (!inContainer()) return null;
+  const stop = (m) => { console.error(`✖ ${m} — in a container the browser runs only on the host. ${HOST_START}`); process.exit(5); };
+  const cfg = remoteConfig();
+  if (!cfg) stop(`no host server is set up (${REMOTE_CONFIG})`);
+  const there = file ? hostPath(file, cfg) : null;
+  if (!there) stop(`${file || 'the page'} is in no folder the host shares — the host's browser can't open it`);
+  try {
+    return { browser: await connectHost(cfg, chromium), url: pathToFileURL(there).href, cfg };
+  } catch (err) {
+    stop(`the host's browser (${cfg.ws}) did not answer (${String(err.message || err).split('\n')[0].slice(0, 160)})`);
+  }
+}
+/** connect to the host's browser server. A Playwright server bound to a loopback address accepts only the Host names
+ *  localhost / 127.0.0.1 / [::1] (its DNS-rebinding check, any port); one bound elsewhere accepts any — so the header
+ *  `localhost` always passes, whatever address this machine reaches the host by */
+export async function connectHost(cfg, chromium) {
+  return chromium.connect(cfg.ws, { headers: { host: 'localhost' } });
+}
+export const GL_PROBE = () => {
+  const g = document.createElement('canvas').getContext('webgl2');
+  if (!g) return 'no WebGL2';
+  const x = g.getExtension('WEBGL_debug_renderer_info');
+  return String(x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER));
+};
+
+/** a browser for the page `file` (a project's index.html, or any page in a shared folder): in a container the host's
+ *  GPU browser (browser.__host = { url, cfg }; it stops when the host can't), outside one the browser here */
+export async function launch(file = null) {
   let chromium;
   try {
     ({ chromium } = await import('playwright-core'));
   } catch {
     console.error(`playwright-core is not installed. Run once:\n  node ${path.join(here, '..', 'setup_browser.mjs')}`);
     process.exit(3);
+  }
+  if (inContainer()) {
+    const h = await hostBrowser(file && path.resolve(file), chromium);
+    h.browser.__host = { url: h.url, cfg: h.cfg };
+    return guard(h.browser);
   }
   let cfg = null;
   try {
@@ -115,6 +187,7 @@ export async function openPage(browser, dir, { query = 'stills', errors = null }
     if (!errors || /ERR_ABORTED/.test(why) || remote.has(r.url())) return;
     let file = null;
     try { file = r.url().startsWith('file:') ? fileURLToPath(r.url().split(/[?#]/)[0]) : null; } catch { /* not a file */ }
+    if (file && browser.__host) file = localPath(file, browser.__host.cfg);   // the host's browser names its own paths
     if (file && playback.has(file)) return;
     const rel = file ? path.relative(dir, file).split(path.sep).join('/') : r.url().slice(0, 160);
     const still = rel.match(/^(media\/[^/]+)\/([^/]+)\/\d{5}\.jpg$/);
@@ -124,7 +197,9 @@ export async function openPage(browser, dir, { query = 'stills', errors = null }
     }
     errors.push(file ? `missing file: ${rel} (${why})` : `failed to load ${rel} (${why}) — the video must play offline from its own files`);
   });
-  await page.goto(pathToFileURL(path.join(dir, 'index.html')).href + (query ? '?' + query : ''));
+  const url = browser.__host ? pathToFileURL(hostPath(path.join(path.resolve(dir), 'index.html'), browser.__host.cfg)).href
+    : pathToFileURL(path.join(dir, 'index.html')).href;
+  await page.goto(url + (query ? '?' + query : ''));
   await page.waitForFunction(() => document.body.classList.contains('vp-ready') || document.querySelector('.vp-error'), null, { timeout: 120000 });
   const err = await page.evaluate(() => (document.querySelector('.vp-error') || {}).textContent || '');
   if (err) throw new Error('page error: ' + err);

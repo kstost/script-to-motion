@@ -22,7 +22,6 @@
     python3 render.py <폴더> --screenshot --art dino --viewbox "-200 -130 400 260" --at 0,0.6,1.2   그림 모듈 하나만
     python3 render.py clip.mov --screenshot               영상 파일(mp4·mov 등)의 콘택트 시트 — 그 파일의 프레임으로
     python3 render.py rec.mp4 --screenshot --at 14.2 --crop 2400,80,960,540   영상 파일의 한 순간, 일부를 원본 픽셀로
-    python3 render.py <폴더>/thumbnail/thumbnail.html --screenshot   영상이 아닌 페이지(썸네일)를 한 칸으로 — 페이지 옆 screenshots/
     python3 render.py <폴더> --out ~/Desktop/영상.mp4      다른 곳에 저장
     (자막은 기본으로 영상에 입힘 — 빼려면 --no-captions)
 
@@ -46,13 +45,18 @@ The stage size is read from index.html
 
 On a Mac it uses the graphics chip: Chrome draws with Metal (installed Google Chrome first, then Playwright's Chromium),
 and ffmpeg encodes with VideoToolbox. Elsewhere, or with --no-gpu / --encoder software, it draws with software WebGL and
-encodes with x264 / x265.
+encodes with x264 / x265. In a container (Docker, Podman) the browser and ffmpeg are the host's only — never the
+ones here: the skill's host server (scripts/host: install.mjs installs it outside the shared folders, host-server.mjs
+runs it; setup_browser.mjs --remote records it here) draws on the host's GPU, encodes each chunk as its frames stream up
+(VideoToolbox when the host has it), mixes the sound and joins the chunks — which lie in the project's .render-work/
+for that, removed when the movie is made. Without the host server it stops and says how to start it.
 
 Everything it needs lives in a virtual environment of its own, ~/.cache/motion-render-venv (MOTION_RENDER_VENV to put
 it elsewhere): on the first run it is made (python3 -m venv), Playwright is installed into it and its Chromium downloaded
 into it, and the script runs itself again with the environment's Python — nothing is installed into the system Python
-or into this project. ffmpeg: the system's (Mac: brew install ffmpeg, which has VideoToolbox) or, when there is none,
-the one the imageio-ffmpeg package brings into the environment.
+or into this project (in a container only Playwright, the client of the host's browser). ffmpeg: the system's (Mac:
+brew install ffmpeg, which has VideoToolbox) or, when there is none, the one the imageio-ffmpeg package brings into the
+environment.
     --no-venv   run with the Python that started the script (Playwright must then be installed there)
 Contact sheets (--screenshot): instead of a movie, every --gapframe-th frame of the range is captured at 480p (the same
 seek → wait → capture as a movie frame) and laid out in a grid, --cols × --rows tiles per image (landscape 4 × 6, portrait
@@ -79,7 +83,7 @@ the player plays it (clips' masters from js/media-src.js). Footage pictures are 
 scripts/stills.mjs (headless Chrome plays no H.264); a run stops before drawing when they are missing, smaller than this
 resolution needs (a blurry clip) or cut at another fps, and prints the stills.mjs command for this render.
 """
-import argparse, errno, hashlib, http.server, io, json, multiprocessing as mp, os, random, re, shutil, signal, socketserver, subprocess, sys, tempfile, threading, time, traceback, unicodedata
+import argparse, atexit, errno, hashlib, http.server, io, json, multiprocessing as mp, os, random, re, shutil, signal, socketserver, subprocess, sys, tempfile, threading, time, traceback, unicodedata
 from functools import partial
 from pathlib import Path
 
@@ -100,6 +104,7 @@ def find_project(arg):
     if arg:
         p = Path(arg).expanduser().resolve()
         if p.is_file() and p.name.lower().endswith('.html'):
+            need(p.name.lower() == 'index.html', f'{arg}: 영상 프로젝트 폴더나 그 index.html을 주세요')
             p = p.parent
         need(p.is_dir(), f'폴더가 없습니다: {arg}')
         need((p / 'index.html').is_file(), f'{p} 에 index.html이 없습니다 — script-to-motion 영상 프로젝트 폴더를 주세요')
@@ -251,7 +256,10 @@ def bootstrap():
         make()
     need(VPY.exists(), f'가상환경 — {sys.executable} -m venv 가 {VENV} 를 만들지 못했습니다 (Debian/Ubuntu: sudo apt install python3-venv)')
     have = lambda mod: subprocess.run([str(VPY), '-c', f'import {mod}'], capture_output=True).returncode == 0
-    pkgs = ([] if have('playwright') else ['playwright']) + ([] if shutil.which('ffmpeg') or have('imageio_ffmpeg') else ['imageio-ffmpeg'])
+    # in a container the browser and ffmpeg are the host's (host_conf): only the Playwright client is installed here
+    in_box = Path('/.dockerenv').exists() or Path('/run/.containerenv').exists()
+    pkgs = ([] if have('playwright') else ['playwright']) + \
+        ([] if in_box or shutil.which('ffmpeg') or have('imageio_ffmpeg') else ['imageio-ffmpeg'])
     if pkgs:
         # a venv made without pip (Debian/Ubuntu without python3-venv: ensurepip is missing — venv stops after making the
         # folder) can't install anything: made again once, then the package to install is named
@@ -266,7 +274,7 @@ def bootstrap():
         step([str(VPY), '-m', 'pip', 'install', '--quiet', '--upgrade', 'pip'], 'pip를 올리지 못했습니다 — 네트워크(프록시)를 확인하고 다시 실행하세요')
         step([str(VPY), '-m', 'pip', 'install', '--quiet'] + pkgs, f'{", ".join(pkgs)} 를 설치하지 못했습니다 — 네트워크(프록시)를 확인하고 다시 실행하세요')
     mark = VENV / '.chromium-installed'
-    if not mark.exists():
+    if not mark.exists() and not in_box:
         say('Chromium 내려받는 중… (처음 한 번)')
         step([str(VPY), '-m', 'playwright', 'install', 'chromium'], 'Chromium을 내려받지 못했습니다 — 네트워크(프록시)를 확인하고 다시 실행하세요')
         mark.write_text(time.strftime('%Y-%m-%d %H:%M:%S\n'))
@@ -521,8 +529,236 @@ def gl_name(gl):
     return 'GPU · ' + gl[:60]
 
 
-def launch(pw, gpu):
-    """the first browser that starts AND draws WebGL2 (the demos need it): returns (browser, options, renderer name)"""
+REMOTE_CONFIG = Path.home() / '.cache' / 'motion-video-deps' / 'remote-browser.json'
+# In a container (Docker's /.dockerenv, Podman's /run/.containerenv — their documented markers) the browser and ffmpeg
+# run on the host, never here: the host server (the skill's scripts/host — install.mjs, then host-server.mjs on the
+# host) draws the pages on its GPU and runs ffmpeg as a fixed set of jobs. Outside a container both run on this machine.
+IN_CONTAINER = Path('/.dockerenv').exists() or Path('/run/.containerenv').exists()
+HOST_START = ('호스트에서 호스트 서버를 켜 주세요: 스킬의 scripts/host 에서 node install.mjs 로 설치(갱신)하고 '
+              'node "<설치된 폴더>/host-server.mjs" 로 켠 뒤, 여기서 node <스킬>/scripts/setup_browser.mjs --remote '
+              'ws://host.docker.internal:47801/pw')
+
+
+def remote_config():
+    """setup_browser.mjs --remote: { ws, paths: [[here, there], …] } — in a container only; None when not set up"""
+    if not IN_CONTAINER:
+        return None
+    try:
+        cfg = json.loads(REMOTE_CONFIG.read_text(encoding='utf-8'))
+        return cfg if cfg.get('ws') else None
+    except Exception:
+        return None
+
+
+def host_stop(why):
+    """in a container, a step that needs the host server and can't have it: stop, saying why and how to start it"""
+    sys.exit(f'✖ {why} — 컨테이너에서는 브라우저와 ffmpeg를 호스트 서버에서만 씁니다.\n{HOST_START}')
+
+
+_HOST = {}
+
+
+def host_conf():
+    """the host server, checked once per process: { url, conf (its /config), cfg (the remote setup) }. It must answer and
+    run this Playwright's minor version (the browser protocol differs between them); otherwise this stops"""
+    if _HOST:
+        return _HOST
+    cfg = remote_config()
+    if not cfg:
+        host_stop(f'호스트 서버가 설정되지 않았습니다 ({REMOTE_CONFIG} 없음)')
+    from urllib.parse import urlparse
+    from importlib.metadata import version
+    u = urlparse(cfg['ws'])
+    url = f'http://{u.hostname}:{u.port or 80}'
+    try:
+        conf = json.loads(host_call(url, '/config'))
+    except RuntimeError as e:
+        host_stop(f'호스트 서버({url})가 응답하지 않습니다 ({str(e)[:120]})')
+    mine, theirs = version('playwright').split('.')[:2], str(conf.get('playwright', '')).split('.')[:2]
+    if mine != theirs:
+        host_stop(f'호스트 서버의 Playwright는 {conf.get("playwright")}, 여기(가상환경)는 {version("playwright")} — 두 버전의 '
+                  f'앞 두 자리가 같아야 합니다 (스킬의 scripts/host/package.json 의 playwright-core 를 맞추고 install.mjs 로 갱신, '
+                  f'또는 가상환경에 pip install "playwright=={conf.get("playwright")}")')
+    _HOST.update(url=url, conf=conf, cfg=cfg)
+    return _HOST
+
+
+def host_media():
+    """host_conf, for a step that needs the host's ffmpeg jobs (scripts/host/media.mjs): stops when the server has none —
+    an older server, or no ffmpeg on the host"""
+    h = host_conf()
+    if not h['conf'].get('media'):
+        host_stop('호스트 서버에 ffmpeg 작업이 없습니다 — ' + ('이전 버전의 서버입니다: 스킬의 scripts/host 에서 node install.mjs 로 갱신하고 '
+                  '다시 켜 주세요' if 'media' not in h['conf'] else '호스트에 ffmpeg가 없습니다 (brew install ffmpeg 후 서버를 다시 켜 주세요)'))
+    return h
+
+
+def host_file(p):
+    """a file here as the host server takes it: { share, file } — `file` relative to the shared folder that holds it
+    (the remote setup's [here, there] pairs, then the server's own list of shared folders). Stops when it is in none"""
+    h = host_conf()
+    p = Path(p).resolve()
+    shares = [str(s.get('host', '')).rstrip('/') for s in h['conf'].get('shared') or []]
+    for here, there in h['cfg'].get('paths') or []:
+        here = Path(here)
+        if p != here and p.is_relative_to(here):
+            full = str(there).rstrip('/') + '/' + p.relative_to(here).as_posix()
+            for i, s in enumerate(shares):
+                if s and full.startswith(s + '/'):
+                    return {'share': i, 'file': full[len(s) + 1:]}
+    host_stop(f'{p} 는 호스트가 공유하는 폴더 밖에 있어 호스트가 읽을 수 없습니다')
+
+
+def host_base():
+    """the project folder as the host's browser opens it (a file:// URL of the host's own copy) — in a container (where
+    it stops if the host can't), None outside one. (The host's browser can't reach this machine's server: a browser
+    launchServer started has no way back to the client's network, so the page comes from the host's files.)"""
+    if not IN_CONTAINER:
+        return None
+    from urllib.parse import quote
+    h, f = host_conf(), host_file(ROOT / 'index.html')
+    folder = f['file'].rsplit('/', 1)[0] if '/' in f['file'] else ''      # (the project may be a shared folder itself)
+    return 'file://' + quote(str(h['conf']['shared'][f['share']]['host']).rstrip('/') + ('/' + folder if folder else ''))
+
+
+def _server_msg(raw):
+    try:
+        return json.loads(raw).get('error')
+    except Exception:
+        return None
+
+
+def host_job(job, params, upload=b'', to=None):
+    """POST /ffmpeg/<job> to the host server (scripts/host/media.mjs): the job's values as one JSON line, then the upload.
+    Returns the answer's bytes, or with `to` streams them into that file (through a temporary name; a short answer
+    raises). A status other than 200 raises with the server's own message"""
+    import http.client
+    from urllib.parse import urlparse
+    u = urlparse(host_media()['url'])
+    c = http.client.HTTPConnection(u.hostname, u.port or 80)
+    try:
+        c.request('POST', f'/ffmpeg/{job}', body=json.dumps(params).encode('utf-8') + b'\n' + (upload or b''),
+                  headers={'Host': 'localhost', 'Content-Type': 'application/x-host-job'})
+        r = c.getresponse()
+        if r.status != 200:
+            raise RuntimeError(f'호스트 ffmpeg({job}): {_server_msg(r.read()) or r.status}')
+        if to is None:
+            return r.read()
+        tmp = f'{to}.{os.getpid()}.tmp'
+        try:
+            with open(tmp, 'wb') as fh:
+                shutil.copyfileobj(r, fh, 1 << 20)
+            want = r.getheader('x-bytes')
+            if want is not None and os.path.getsize(tmp) != int(want):
+                raise RuntimeError(f'호스트 ffmpeg({job}): 파일이 덜 왔습니다 ({os.path.getsize(tmp)}/{want} 바이트)')
+            os.replace(tmp, to)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        return to
+    except (OSError, http.client.HTTPException) as e:   # refused, reset, or an answer cut short
+        raise RuntimeError(f'호스트 ffmpeg({job}): {type(e).__name__} {e}') from None
+    finally:
+        c.close()
+
+
+class HostEncode:
+    """the host's ffmpeg encoding one chunk (in a container; scripts/host/media.mjs encode-video): the frames stream up as
+    the request's body while they are drawn, the movie comes back as the answer and is written to `out`. Shaped like the
+    Popen it stands in for: stdin.write / stdin.close, wait() → 0 or 1 (the reason in .err), poll(), kill(). Ending the
+    upload (stdin.close) lets the host finish the file after the last whole frame; kill() cuts the connection, and the
+    host stops that ffmpeg"""
+    def __init__(self, params, out):
+        import http.client
+        from urllib.parse import urlparse
+        u = urlparse(remote_config()['ws'])
+        self.out, self.err, self.code, self.ended = out, '', None, False
+        self.conn = http.client.HTTPConnection(u.hostname, u.port or 80)
+        self.conn.putrequest('POST', '/ffmpeg/encode-video', skip_host=True, skip_accept_encoding=True)
+        for k, v in (('Host', 'localhost'), ('Content-Type', 'application/x-host-job'), ('Transfer-Encoding', 'chunked')):
+            self.conn.putheader(k, v)
+        self.conn.endheaders()
+        self.stdin = self
+        self.write(json.dumps(params).encode('utf-8') + b'\n')
+
+    def write(self, b):
+        if not b:
+            return
+        try:
+            self.conn.send(b'%X\r\n' % len(b) + b + b'\r\n')
+        except OSError as e:                            # the host stopped reading: it answered why (or went away)
+            self.code = 1
+            self.err = self._answer() or f'{type(e).__name__} {e}'
+            raise RuntimeError('호스트 ffmpeg: ' + self.err) from None
+
+    def _answer(self):
+        try:
+            r = self.conn.getresponse()
+            return _server_msg(r.read()) or f'HTTP {r.status}'
+        except Exception:
+            return None
+
+    def close(self):
+        if not self.ended and self.code is None:
+            self.ended = True
+            self.conn.send(b'0\r\n\r\n')
+
+    def wait(self):
+        if self.code is None:
+            import http.client
+            try:
+                self.close()
+                r = self.conn.getresponse()
+                if r.status != 200:
+                    self.err, self.code = _server_msg(r.read()) or f'HTTP {r.status}', 1
+                else:
+                    with open(self.out, 'wb') as fh:
+                        shutil.copyfileobj(r, fh, 1 << 20)
+                    want = r.getheader('x-bytes')
+                    ok = want is None or os.path.getsize(self.out) == int(want)
+                    self.err, self.code = ('' if ok else f'영상이 덜 왔습니다 ({os.path.getsize(self.out)}/{want} 바이트)'), 0 if ok else 1
+            except (OSError, http.client.HTTPException) as e:
+                self.err, self.code = f'{type(e).__name__} {e}', 1
+            finally:
+                self.conn.close()
+        return self.code
+
+    def poll(self):
+        return self.code
+
+    def kill(self):
+        if self.code is None:
+            self.code = -9
+            try:
+                self.conn.sock and self.conn.sock.shutdown(2)
+            except OSError:
+                pass
+            self.conn.close()
+
+
+def host_browser(pw):
+    """the host's GPU browser (the host server's /pw): a Playwright server bound to a loopback address accepts only the
+    Host names localhost / 127.0.0.1 / [::1] (its DNS-rebinding check), so `localhost` is sent. Raises when it can't"""
+    return pw.chromium.connect(host_conf()['cfg']['ws'], headers={'host': 'localhost'})
+
+
+def launch(pw, gpu, host=None):
+    """the first browser that starts AND draws WebGL2 (the demos need it): returns (browser, options, renderer name).
+    In a container: only the host's browser (channel 'host'; `host` is the project's file:// URL there) — never one here"""
+    if IN_CONTAINER:
+        try:
+            browser = host_browser(pw)
+        except Exception as e:
+            raise RuntimeError(f'호스트 브라우저에 붙지 못했습니다 ({str(e).splitlines()[0][:160]}) — 컨테이너에서는 호스트의 '
+                               f'브라우저로만 그립니다. {HOST_START}') from None
+        try:
+            p = browser.new_page(); gl = p.evaluate(GL_PROBE); p.close()
+        except Exception as e:
+            gl = ''
+        if not gl:
+            browser.close()
+            raise RuntimeError('호스트 브라우저가 WebGL2로 그리지 못합니다 — 호스트에서 서버를 다시 켜 주세요')
+        return browser, dict(channel='host'), gl
     tries = []
     if gpu and IS_MAC:
         tries += [dict(channel='chrome', args=GPU_MAC + COMMON), dict(channel='chromium', args=GPU_MAC + COMMON)]
@@ -825,6 +1061,9 @@ def shot(page, png, fast, size=(1920, 1080), clip=None, jq=95):
 
 # ---------------------------------------------------------------- the encoder
 def encoders():
+    """the encoders ffmpeg has — in a container the host's (its /config lists the ones render.py can use)"""
+    if IN_CONTAINER:
+        return ' '.join(host_media()['conf'].get('encoders') or [])
     try:
         return subprocess.run([FFMPEG, '-hide_banner', '-encoders'], capture_output=True, text=True).stdout
     except Exception:
@@ -846,8 +1085,8 @@ def hw_decode(gpu=True):
 
 def pick_encoder(choice, codec):
     """'videotoolbox' (the Mac's hardware encoder) or 'software' (libx264 / libx265)"""
-    if choice == 'auto':
-        return 'videotoolbox' if IS_MAC and f'{codec}_videotoolbox' in encoders() else 'software'
+    if choice == 'auto':                               # (the host's Mac hardware, in a container)
+        return 'videotoolbox' if (IS_MAC or IN_CONTAINER) and f'{codec}_videotoolbox' in encoders() else 'software'
     return 'software' if choice in ('software', 'x264') else choice
 
 
@@ -1083,10 +1322,12 @@ def chunk_once(job):
         turn.take()
         try:
             emit('s', f'{label}: 브라우저 띄우는 중')
-            browser, how, gl = launch(pw, o['gpu'])
+            browser, how, gl = launch(pw, o['gpu'], o.get('host_base'))
         except BaseException:
             turn.give()
             raise
+        if how.get('channel') == 'host':                # the host's browser opens the host's copy of the files
+            base = o['host_base']
         try:
             emit('m', f'{label}: 브라우저 — {gl_name(gl)} · {how.get("channel") or "chromium"} · 영상 불러오는 중 (프레임 {n0}–{n1 - 1})')
             page, errors, failed, remote, took = open_page(browser, base, n0 / o['fps'], n1 / o['fps'], o['captions'], label, o['scale'], o['size'], o['extra'])
@@ -1107,8 +1348,12 @@ def chunk_once(job):
             # ffmpeg in a process group of its own (Ctrl+C in the terminal is the main process's to handle; when this worker
             # is stopped, ffmpeg sees its input end and quits), its messages kept and shown only if it fails
             flog = open(out + '.log', 'w+b')
-            ff = subprocess.Popen(ff_args(o['encoder'], o['codec'], o['pixels'], o['quality'], o['fps'], o['png'], tmp, o['out_size']), stdin=subprocess.PIPE,
-                                  stderr=flog, start_new_session=True)
+            if IN_CONTAINER:                            # the host's ffmpeg (the frames stream up as they are drawn)
+                ff = HostEncode(dict(encoder=o['encoder'], codec=o['codec'], quality=o['quality'], fps=o['fps'], pixels=o['pixels'],
+                                     size=list(o['out_size']) if o['out_size'] else None, png=bool(o['png'])), tmp)
+            else:
+                ff = subprocess.Popen(ff_args(o['encoder'], o['codec'], o['pixels'], o['quality'], o['fps'], o['png'], tmp, o['out_size']),
+                                      stdin=subprocess.PIPE, stderr=flog, start_new_session=True)
             t0 = time.time()
             cdp, system = None, {}
             if o['fontcheck']:
@@ -1135,7 +1380,7 @@ def chunk_once(job):
             ff.stdin.close()
             if ff.wait() != 0:
                 flog.seek(0)
-                raise RuntimeError('ffmpeg 오류: ' + flog.read().decode('utf-8', 'replace').strip()[-800:])
+                raise RuntimeError('ffmpeg 오류: ' + (ff.err if isinstance(ff, HostEncode) else flog.read().decode('utf-8', 'replace').strip()[-800:]))
             ff = None
             flog.close(); os.remove(out + '.log')
             os.replace(tmp, out)
@@ -1183,6 +1428,19 @@ def face_css(base):
     return '\n'.join(out)
 
 
+def relay(route):
+    """a request the host's browser sends to this machine's server (which it cannot reach): fetched here and answered
+    through the connection, status and headers as the server gave them"""
+    import urllib.request, urllib.error
+    try:
+        with urllib.request.urlopen(route.request.url) as r:
+            route.fulfill(status=r.status, headers=dict(r.headers.items()), body=r.read())
+    except urllib.error.HTTPError as e:
+        route.fulfill(status=e.code, headers=dict(e.headers.items()), body=e.read())
+    except Exception:
+        route.abort()
+
+
 # --via: the third tile of a row shows where the two captures differ — the first capture greyed and darkened, every pixel
 # that differs (any channel by more than 2, as snapshot.mjs --seekcheck counts) in magenta, brighter the larger the
 # difference, and a yellow box around them all; its label gives the count and the box in stage pixels
@@ -1220,9 +1478,10 @@ DIFF_JS = '''async ([scale, cx, cy]) => {
 }'''
 
 
-def compose_sheet(browser, faces, shots, items, header, o):
+def compose_sheet(browser, faces, shots, items, header, o, relay_from=None):
     """lay the captured frames out on one image: a header line, then the frames in rows, each with frame · time · cue.
-    With --via each frame is a row of three: as filmed in order | after coming from the --via time | where they differ"""
+    With --via each frame is a row of three: as filmed in order | after coming from the --via time | where they differ.
+    relay_from: this machine's server, when the browser is the host's (its requests there are relayed)"""
     import base64
     tw, th = o['out_size']
     via = o.get('via')
@@ -1252,6 +1511,8 @@ def compose_sheet(browser, faces, shots, items, header, o):
         cells.append(f'<div class="c" style="left:{xd}px;top:{yd}px"><canvas class="d" data-a="a{k}" data-b="b{k}" data-l="d{k}"></canvas>'
                      f'<div class="l" id="d{k}">차이 계산 중</div></div>')
     page = browser.new_page(viewport={'width': SW, 'height': SH}, device_scale_factor=1)
+    if relay_from:
+        page.route(relay_from + '/**', relay)
     try:
         page.set_content(f"""<!doctype html><html><head><meta charset="utf-8"><style>{faces}
 html, body {{ margin: 0; background: #2a2a2e; }}
@@ -1287,58 +1548,12 @@ def render_sheet(job):
             pause(attempt)
 
 
-def static_once(job):
-    """a page that is not a video (the thumbnail page, a card): load it, wait for its fonts and images and two frames,
-    capture it once (or its --crop) and lay it out as a one-tile sheet"""
-    from playwright.sync_api import sync_playwright
-    from urllib.parse import quote
-    o, base, label, out, items = job['o'], job['base'], job['label'], job['out'], job['items']
-    turn = LoadTurn(label)
-    with sync_playwright() as pw:
-        turn.take()
-        try:
-            emit('s', f'{label}: 브라우저 띄우는 중')
-            browser, how, gl = launch(pw, o['gpu'])
-        except BaseException:
-            turn.give()
-            raise
-        try:
-            page = browser.new_page(viewport={'width': o['size'][0], 'height': o['size'][1]}, device_scale_factor=o['scale'])
-            errors, failed, remote = [], [], []
-            watch_network(page, base, remote)
-            page.on('pageerror', lambda e: errors.append(str(e)[:300]))
-            page.on('requestfailed', lambda r: None if 'ERR_ABORTED' in (r.failure or '') else failed.append(r.url.split('/', 3)[-1]))
-            page.add_init_script(CANVAS_REC)
-            emit('s', f'{label}: 페이지 여는 중')
-            page.goto(f'{base}/{quote(o["page"])}', wait_until='load', timeout=300000)
-            page.evaluate('async () => { await document.fonts.ready; await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));'
-                          ' await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); }')
-            turn.give()
-            shots = [shot(page, o.get('cap_png', o['png']), o['fast'], o['size'], o.get('clip'))]
-            if remote:
-                raise offline(remote)
-            emit('f', 1)
-            img = compose_sheet(browser, job['faces'], shots, items, job['header'], o)
-            with open(out + '.part', 'wb') as fh:
-                fh.write(img)
-            os.replace(out + '.part', out)
-            emit('m', f'{label}: 완료' + (f' · 페이지 오류 {len(errors)}건 — 첫 번째: {errors[0]}' if errors else '')
-                 + (f' · 받지 못한 파일 {len(failed)}개 — 첫 번째: {failed[0]}' if failed else ''))
-        finally:
-            turn.give()
-            browser.close()
-
-
 def sheet_once(job):
     """the sheets of one job, in order, from one browser and one page: the page is built once and every tile of every
     sheet is reached by seeking to it, the way a movie chunk is filmed. Each sheet is written as soon as it is laid out,
     so a stopped or failed job goes on from the first sheet not yet written (and a retry starts there)"""
     sheets = [s for s in job['sheets'] if not os.path.exists(s['out'])]
     if not sheets:
-        return
-    if job['o'].get('static'):
-        for s in sheets:
-            static_once(dict(job, **s))
         return
     from playwright.sync_api import sync_playwright
     o, base, label = job['o'], job['base'], job['label']
@@ -1349,10 +1564,13 @@ def sheet_once(job):
         turn.take()
         try:
             emit('s', f'{label}: 브라우저 띄우는 중')
-            browser, how, gl = launch(pw, o['gpu'])
+            browser, how, gl = launch(pw, o['gpu'], o.get('host_base'))
         except BaseException:
             turn.give()
             raise
+        relay_from = None
+        if how.get('channel') == 'host':                # the host's browser opens the host's copy of the files; the sheet
+            relay_from, base = base, o['host_base']     # page's fonts still come from this machine's server (relayed)
         try:
             emit('m', f'{label}: 브라우저 — {gl_name(gl)} · {how.get("channel") or "chromium"} · 영상 불러오는 중 '
                       f'({fmt_t(min(x[1] for x in items))}–{fmt_t(max(x[1] for x in items))}, {len(items)}칸'
@@ -1397,7 +1615,7 @@ def sheet_once(job):
                         seek_drawn(page, t)
                         shots.append((first, cap()))
                     emit('f', 1); sent += 1
-                img = compose_sheet(browser, job['faces'], shots, s['items'], s['header'], o)
+                img = compose_sheet(browser, job['faces'], shots, s['items'], s['header'], o, relay_from)
                 with open(s['out'] + '.part', 'wb') as fh:
                     fh.write(img)
                 os.replace(s['out'] + '.part', s['out'])
@@ -1421,12 +1639,19 @@ def sheet_once(job):
 SR_MIX = 48000
 
 
-def to_stereo(file):
-    """the filter that makes a source stereo the way a browser plays it: mono is copied to both sides at full level
-    (ffmpeg's own upmix lowers each side by 3 dB); stereo stays; more channels are mixed down"""
-    err = subprocess.run([FFMPEG, '-hide_banner', '-i', str(file)], capture_output=True, text=True).stderr
+LAYOUT = {'mono-both': 'pan=stereo|c0=c0|c1=c0', 'stereo': 'aformat=channel_layouts=stereo'}   # (as scripts/host/media.mjs)
+
+
+def stereo_layout(file):
+    """how a source becomes stereo the way a browser plays it: 'mono-both' — mono copied to both sides at full level
+    (ffmpeg's own upmix lowers each side by 3 dB) — or 'stereo' (stereo stays; more channels are mixed down). Read from
+    ffmpeg's own report on the file: the host's in a container"""
+    if IN_CONTAINER:
+        err = json.loads(host_job('report', host_file(file)))['report']
+    else:
+        err = subprocess.run([FFMPEG, '-hide_banner', '-i', str(file)], capture_output=True, text=True).stderr
     m = re.search(r'Audio:[^\n]*?, (mono|stereo),', err)
-    return 'pan=stereo|c0=c0|c1=c0' if m and m.group(1) == 'mono' else 'aformat=channel_layouts=stereo'
+    return 'mono-both' if m and m.group(1) == 'mono' else 'stereo'
 
 
 def vol_at(v, lt):
@@ -1450,9 +1675,14 @@ def clip_sound(c, a0, a1, path):
         return None
     if abs((c.get('rate') or 1) - 1) > 1e-6:
         sys.exit(f'영상 클립 {c.get("key")}: 소리가 있는 클립은 1배속으로만 재생합니다 (rate {c.get("rate")}) — 소리는 늦추거나 빠르게 하지 않습니다')
-    args = [FFMPEG, '-v', 'error', '-ss', f'{c.get("in", 0) + lt0:.6f}', '-t', f'{lt1 - lt0:.6f}', '-i', str(ROOT / c['file'])]
-    args += ['-af', f'aresample={SR_MIX},{to_stereo(ROOT / c["file"])}']
-    raw = subprocess.run(args + ['-f', 'f32le', '-'], capture_output=True).stdout
+    src, ss, t = ROOT / c['file'], c.get('in', 0) + lt0, lt1 - lt0
+    if IN_CONTAINER:                                   # the host's ffmpeg decodes (the file is in the shared folder)
+        raw = host_job('decode-audio', {**host_file(src), 'ss': round(ss, 6), 't': round(t, 6), 'rate': SR_MIX, 'channels': 2,
+                                        'layout': stereo_layout(src)})
+    else:
+        args = [FFMPEG, '-v', 'error', '-ss', f'{ss:.6f}', '-t', f'{t:.6f}', '-i', str(src)]
+        args += ['-af', f'aresample={SR_MIX},{LAYOUT[stereo_layout(src)]}']
+        raw = subprocess.run(args + ['-f', 'f32le', '-'], capture_output=True).stdout
     from array import array
     pcm = array('f'); pcm.frombytes(raw[:len(raw) // 8 * 8])
     n = int(round((lt1 - lt0) * SR_MIX))
@@ -1625,6 +1855,15 @@ def screenshots(o, data, opts, frames, tag, what, jobs, size, outdir, own_dir=Tr
     footage = str(ROOT / o.footage) if opts['extra'] else ''  # (the workers don't know the project folder)
     httpd, base = serve()
     faces = face_css(base)                              # (read here: the workers don't know the project folder)
+    # the host's GPU browser, when set up. --art's page lives in this script's memory and the host's browser reads files:
+    # for this run it is written into the project (a hidden file, removed at the end) and opened from there
+    opts['host_base'] = host_base()
+    art_file = None
+    if opts['host_base'] and opts.get('page') == ART_PAGE:
+        art_file = ROOT / f'.render-art-{os.getpid()}.html'
+        art_file.write_text(ART_HTML, encoding='utf-8')
+        atexit.register(lambda: art_file.unlink(missing_ok=True))
+        opts['page'] = art_file.name
     say(f'프로젝트: {ROOT}')
     layout = (f'한 줄에 [순서대로 | {fmt_t(opts["via"])}에서 건너옴 | 차이] · {opts["rows"]}줄씩' if opts.get('via') is not None
               else f'{opts["cols"]}×{opts["rows"]}칸씩')
@@ -1634,7 +1873,7 @@ def screenshots(o, data, opts, frames, tag, what, jobs, size, outdir, own_dir=Tr
     for k, items in enumerate(sheets):
         f = str(work / f'sheet{k:05d}.{ext}')
         made.append(f)
-        span = '' if opts.get('static') else f' · {fmt_t(items[0][1])}–{fmt_t(items[-1][1])}'    # (a still page has no time)
+        span = f' · {fmt_t(items[0][1])}–{fmt_t(items[-1][1])}'
         header = f'{ROOT.name}{span} · {what} · 칸 {size} · 시트 {k + 1}/{len(sheets)}'
         if os.path.exists(f):
             done0 += len(items)
@@ -1690,7 +1929,7 @@ def screenshots(o, data, opts, frames, tag, what, jobs, size, outdir, own_dir=Tr
     for f, n in zip(made, names):
         shutil.copyfile(f, outdir / n)
     record_generated([outdir / n for n in names])        # generated.json: check.mjs accepts the sheets as the skill's own
-    if not own_dir:                                      # (--out, a page's screenshots/: what a later --clear may remove)
+    if not own_dir:                                      # (--out: what a later --clear may remove)
         note_sheets(outdir, [outdir / n for n in names], str(ROOT))
     shutil.rmtree(work, ignore_errors=True)
     if QUIET:                                           # the whole output: each sheet's full path, one per line
@@ -1709,10 +1948,73 @@ def is_video_file(arg):
     return bool(arg) and Path(arg).expanduser().is_file() and Path(arg).suffix.lower() in VIDEO_EXT
 
 
+VIDEO_HOST = None    # the host's ffmpeg for this video file (video_host: in a container), or None: the ffmpeg here
+
+
+def video_host(src):
+    """in a container, the host's ffmpeg for a video file (host-server.mjs, POST /video/…): { url, share, file } — `file`
+    relative to the shared folder that holds it. Stops when the host can't take it; None outside a container (the
+    ffmpeg here cuts the frames)"""
+    if not IN_CONTAINER:
+        return None
+    h = host_conf()
+    if not h['conf'].get('ffmpeg'):
+        host_stop('호스트에 ffmpeg가 없습니다 (호스트에서 brew install ffmpeg 후 서버를 다시 켜 주세요)')
+    return {'url': h['url'], **host_file(src)}
+
+
+def host_call(url, path, body=None, headers_too=False):
+    """GET (body None) or POST JSON to the host's server — its Host check takes only a loopback name, which this tool
+    sends. Returns the body (with headers_too: (body, headers)); a status other than 200 raises with the server's own
+    message"""
+    import urllib.request, urllib.error, http.client
+    data = None if body is None else json.dumps(body).encode('utf-8')
+    req = urllib.request.Request(url + path, data=data, method='GET' if body is None else 'POST',
+                                 headers={'Host': 'localhost', **({} if body is None else {'Content-Type': 'application/json'})})
+    try:
+        with urllib.request.urlopen(req) as r:
+            data = r.read()
+            return (data, r.headers) if headers_too else data
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read()).get('error')
+        except Exception:
+            msg = None
+        raise RuntimeError(f'호스트 서버: {msg or e.code}') from None
+    except (OSError, http.client.HTTPException) as e:   # refused, reset, or a stream cut short
+        raise RuntimeError(f'호스트 서버: {type(e).__name__} {e}') from None
+
+
+def host_frames(body):
+    """POST /video/frames: the frames in order (b'' where the file has none). The server streams them — a length, then
+    the bytes, per frame — and says how many in x-frames: anything short of that (a cut connection) raises"""
+    raw, hd = host_call(VIDEO_HOST['url'], '/video/frames', {'file': VIDEO_HOST['file'], 'share': VIDEO_HOST['share'], **body},
+                        headers_too=True)
+    want, out, i = int(hd.get('x-frames', -1)), [], 0
+    while i + 4 <= len(raw):
+        n = int.from_bytes(raw[i:i + 4], 'big')
+        if i + 4 + n > len(raw):
+            break
+        out.append(raw[i + 4:i + 4 + n])
+        i += 4 + n
+    if len(out) != want or i != len(raw):
+        raise RuntimeError(f'호스트 서버의 프레임이 덜 왔습니다 ({len(out)}/{want})')
+    return out
+
+
+def ff_report(src, sid=None):
+    """ffmpeg's own report on a file (its stderr): `ffmpeg -i`, or with sid the first frame of that stream through showinfo
+    — from the host's ffmpeg when VIDEO_HOST, else the one here"""
+    if VIDEO_HOST:
+        body = {'file': VIDEO_HOST['file'], 'share': VIDEO_HOST['share'], **({'showinfo': sid} if sid else {})}
+        return json.loads(host_call(VIDEO_HOST['url'], '/video/report', body))['report']
+    args = [FFMPEG, '-hide_banner', '-i', str(src)] + (['-map', sid, '-vf', 'showinfo', '-frames:v', '1', '-f', 'null', '-'] if sid else [])
+    return subprocess.run(args, capture_output=True, text=True, errors='replace').stderr
+
+
 def probe(src):
     """duration, frame rate (exact_fps) and display size of a video file, read from ffmpeg's own report (no ffprobe needed)"""
-    r = subprocess.run([FFMPEG, '-hide_banner', '-i', str(src)], capture_output=True, text=True, errors='replace')
-    err = r.stderr
+    err = ff_report(src)
     m = re.search(r'Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)', err)
     need(m, f'{src.name}: 길이를 읽지 못했습니다 — 영상 파일이 맞는지 확인해 주세요')
     dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
@@ -1739,9 +2041,7 @@ def exact_fps(src, sid, shown):
     its label names. The fraction is the one the showinfo filter says for this stream; it is used only when it is the
     number the report showed — a file whose frames are not evenly spaced reports an average there, and that stays.
     `shown` itself where this ffmpeg does not say the fraction."""
-    r = subprocess.run([FFMPEG, '-hide_banner', '-i', str(src), '-map', sid, '-vf', 'showinfo', '-frames:v', '1', '-f', 'null', '-'],
-                       capture_output=True, text=True, errors='replace')
-    m = re.search(r'config in time_base: \d+/\d+, frame_rate: (\d+)/(\d+)', r.stderr)
+    m = re.search(r'config in time_base: \d+/\d+, frame_rate: (\d+)/(\d+)', ff_report(src, sid))
     if m and int(m.group(1)) > 0 and int(m.group(2)) > 0:
         exact = int(m.group(1)) / int(m.group(2))
         if round(exact * 100) == round(shown * 100):
@@ -1764,9 +2064,13 @@ def video_sheets(o, src):
     file's own pixels (1:1 unless --res). Frames are cut with ffmpeg, so no project is needed; on a Mac the file is
     decoded on the hardware (VideoToolbox; software when the file cannot be, or with --no-gpu). This is how a clip, a
     recording or a rendered MP4 is looked at — never a frame grabbed with ffmpeg by hand."""
-    global ROOT
-    need(ffmpeg_bin(), 'ffmpeg — 맥에서는 brew install ffmpeg (없으면 가상환경에 imageio-ffmpeg를 넣어 씁니다)')
-    dur, vfps, VW, VH, sid = probe(src)
+    global ROOT, VIDEO_HOST
+    VIDEO_HOST = video_host(src)                       # in a container: the host's ffmpeg (never the one here)
+    need(VIDEO_HOST or ffmpeg_bin(), 'ffmpeg — 맥에서는 brew install ffmpeg (없으면 가상환경에 imageio-ffmpeg를 넣어 씁니다)')
+    try:
+        dur, vfps, VW, VH, sid = probe(src)
+    except (RuntimeError, OSError) as e:                # (only the host's server raises: it said no or went away)
+        sys.exit(f'✖ 호스트의 ffmpeg로 영상을 읽지 못했습니다 — {str(e)[:200]}')
     fps = o.fps if o.fps is not None else vfps          # frame numbers count in the file's own frames (unless --fps)
     need(fps > 0, '--fps 는 0보다 커야 합니다')
     need(o.gapframe > 0, '--gapframe 은 1 이상이어야 합니다')
@@ -1823,7 +2127,32 @@ def video_sheets(o, src):
         q = ['-q:v', '2'] if ext == 'jpg' else []
         head = [FFMPEG, '-hide_banner', '-loglevel', 'error']
         pre = f'fps={fps},' if o.fps is not None else ''
-        if o.at or gap >= fps:
+        on_host = False
+        if VIDEO_HOST:
+            # the host's ffmpeg (Docker on a Mac: its hardware decoder): the same cuts, asked for by numbers only — the
+            # server builds the command itself (scripts/host/video.mjs) — and the frames come back in the response
+            body = {'sid': sid, 'format': ext, 'size': [tw, th], **({'crop': list(region)} if o.crop else {}),
+                    **({'fps': float(fps)} if o.fps is not None else {})}
+            try:
+                if o.at or gap >= fps:
+                    say('프레임마다 그 자리로 건너뛰어 뽑습니다 — 호스트의 ffmpeg')
+                    got = host_frames({**body, 'at': [round(it[1] if o.at else max(0.0, it[1] - 0.25 / fps), 6) for it in items]})
+                else:
+                    say('디코딩: 호스트의 ffmpeg' + (' (VideoToolbox 먼저)' if o.gpu else ''))
+                    got = host_frames({**body, 'start': round(f0 / fps, 6), 'gap': gap, 'count': len(items), 'hw': bool(o.gpu)})
+                for k, b in enumerate(got):
+                    if b:
+                        (work / f'f{k + 1:06d}.{ext}').write_bytes(b)
+                miss = next((k for k, b in enumerate(got) if not b), None)
+                if (o.at or gap >= fps) and miss is not None:   # (as below: a stretch may end before the stated length)
+                    need(not o.at and miss > 0 and not any(got[miss:]),
+                         f'{fmt_t(items[miss][1])}에는 프레임이 없습니다 — 이 파일의 그림은 그 전에 끝납니다 (적힌 길이 {dur:.2f}초)')
+                on_host = True
+            except (RuntimeError, OSError) as e:
+                sys.exit(f'✖ 호스트의 ffmpeg로 프레임을 뽑지 못했습니다 — {str(e)[:200]}')
+        if on_host:
+            pass
+        elif o.at or gap >= fps:
             # sparse frames (moments, or a gap of a second or more): one accurate seek per frame — ffmpeg decodes only
             # from the keyframe before it, not the whole stretch in between — and several frames at a time (--jobs;
             # default: the cores, up to 8). Decoded in software: each is a few dozen frames, less work than starting a
@@ -1929,14 +2258,16 @@ def video_sheets(o, src):
         from playwright.sync_api import sync_playwright
         try:
             with sync_playwright() as pw:
-                browser, _how, _gl = launch(pw, o.gpu)
+                browser, how, _gl = launch(pw, o.gpu)
+                # the host's browser (a container) can't reach this machine's server: the labels' fonts are relayed
+                relay_from = base if httpd and how.get('channel') == 'host' else None
                 try:
                     opts = dict(out_size=(tw, th), cols=cols, png=o.png)
                     for k, idx in enumerate(sheets):
                         its = [items[i] for i in idx]
                         header = (f'{src.name} · {fmt_t(its[0][1])}–{fmt_t(its[-1][1])} · {what} · 칸 {tw}×{th} · '
                                   f'시트 {k + 1}/{len(sheets)}')
-                        made.append(compose_sheet(browser, faces, [shots[i] for i in idx], its, header, opts))
+                        made.append(compose_sheet(browser, faces, [shots[i] for i in idx], its, header, opts, relay_from))
                         say(f'시트 {k + 1}/{len(sheets)}: 완료')
                 finally:
                     browser.close()
@@ -1962,51 +2293,6 @@ def video_sheets(o, src):
         return
     say(f'완성: {outdir} — {paths[0].name}' + (f' … {paths[-1].name}' if len(paths) > 1 else '') +
         f' ({len(paths)}장, {len(items)}칸) · 걸린 시간 {(time.time() - t0) / 60:.1f}분')
-
-
-def page_sheet(o, page):
-    """--screenshot of an HTML page that is not a video (the thumbnail page thumbnail.mjs renders, a card): one tile of
-    the page as the browser draws it once its fonts and images are ready — the way that page is looked at. Served from
-    the video project above it (its fonts), the sheet goes to screenshots/ beside the page."""
-    global ROOT
-    need(o.screenshot, f'{page.name}: 영상이 아닌 HTML 페이지는 --screenshot(시트)으로만 봅니다')
-    bad = [k for k, v in (('--at', o.at), ('--via', o.via), ('--art', o.art)) if v is not None]
-    if bad:
-        sys.exit(f'페이지 시트에는 {", ".join(bad)} 를 쓸 수 없습니다 — 페이지는 --size, --res, --crop으로 봅니다')
-    if o.venv and not in_venv():
-        bootstrap()
-    try:
-        import playwright  # noqa: F401
-    except ImportError:
-        need(False, 'Playwright — 가상환경으로 실행하거나(--no-venv 없이) python3 -m pip install playwright')
-    ROOT = next((d for d in page.parents if (d / 'index.html').is_file() and (d / 'fonts').is_dir()), page.parent)
-    m = re.fullmatch(r'(\d+)[x×](\d+)', (o.size or '1280x720').strip())
-    if not m:
-        sys.exit(f'--size {o.size}: 가로x세로 (예: --size 1280x720)')
-    W, H = int(m.group(1)), int(m.group(2))
-    res = o.res or '1080p'
-    scale = {'480p': 4 / 9, '720p': 2 / 3, '1080p': 1, '4k': 2}[res]
-    clip = None
-    if o.crop:
-        try:
-            cx, cy, cw, ch = [float(v) for v in o.crop.split(',')]
-        except ValueError:
-            sys.exit(f'--crop {o.crop}: 페이지 픽셀로 X,Y,W,H')
-        if cw <= 0 or ch <= 0 or cx < 0 or cy < 0 or cx + cw > W + 0.5 or cy + ch > H + 0.5:
-            sys.exit(f'--crop {o.crop}: 페이지({W}×{H}) 안의 사각형이어야 합니다')
-        clip = (cx, cy, cw, ch)
-    OW, OH = (int(round(clip[2] * scale)), int(round(clip[3] * scale))) if clip else (int(round(W * scale)), int(round(H * scale)))
-    outdir = Path(o.out).expanduser().resolve() if o.out else page.parent / 'screenshots'
-    rel = page.relative_to(ROOT).as_posix()
-    opts = dict(fps=60, res=res, scale=scale, size=(W, H), pixels=OW * OH, out_size=(OW, OH), extra='', fontcheck=False,
-                png=o.png, fast=o.fast, gpu=o.gpu, captions=False, mode='sheet', gap=1, cols=1, rows=1, clip=clip, via=None,
-                cap_png=o.png, page=rel, static=True)
-    proj, stem = re.sub(r'[^\w.-]+', '_', ROOT.name), re.sub(r'[^\w.-]+', '_', page.stem)
-    tag = f'{proj}_{RUN_AT}_page-{stem}_{W}x{H}' + (f'_res-{res}' if res != '1080p' else '') + \
-          (crop_part(*(int(v) for v in clip)) if clip else '')
-    what = f'페이지 {rel} · {W}×{H}' + (f' · {clip[0]:g},{clip[1]:g}에서 {clip[2]:g}×{clip[3]:g}만' if clip else '')
-    return screenshots(o, {'duration': 0, 'cues': []}, opts, [(1, 0.0, page.name)], tag, what, 1, f'{OW}×{OH}', outdir,
-                       own_dir=False)
 
 
 def main():
@@ -2091,8 +2377,7 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
     g.add_argument('--opts', default=None, metavar='JSON', help='--art: build(el, opts)에 줄 값 (JSON)')
     g.add_argument('--state', default=None, metavar='JSON', help='--art: animate(t, state)에 줄 값 (JSON)')
     g.add_argument('--bg', default='#04122e', metavar='COLOR', help='--art: 배경색 (기본: #04122e)')
-    g.add_argument('--size', default=None, metavar='WxH', help='--art: 한 칸의 크기, 무대 픽셀 (기본: 가로 800, viewBox 비율)\n'
-                   '영상이 아닌 페이지(썸네일 등 — PROJECT 자리에 그 .html): 페이지 크기 (기본: 1280x720)')
+    g.add_argument('--size', default=None, metavar='WxH', help='--art: 한 칸의 크기, 무대 픽셀 (기본: 가로 800, viewBox 비율)')
     g = ap.add_argument_group('화질')
     g.add_argument('--res', choices=['480p', '720p', '1080p', '4k'], default=None,
                    help='480p: 무대의 4/9(16:9면 854×480)\n720p: 무대의 2/3(16:9면 1280×720)\n1080p: 무대 크기 그대로(16:9면 1920×1080)\n4k: 두 배(16:9면 3840×2160)\n'
@@ -2143,9 +2428,6 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
         except ImportError:
             need(False, 'Playwright — 가상환경으로 실행하거나(--no-venv 없이) python3 -m pip install playwright')
         return video_sheets(o, Path(o.project).expanduser().resolve())
-    pg = Path(o.project).expanduser() if o.project else None
-    if pg and pg.is_file() and pg.suffix.lower() in ('.html', '.htm') and pg.name.lower() != 'index.html':
-        return page_sheet(o, pg.resolve())             # a page that is not a video: the thumbnail, a card
     ROOT = find_project(o.project)                     # (before the environment, so a wrong path is said at once)
     if o.venv and not in_venv():
         bootstrap()                                    # does not return: runs this script again inside the environment
@@ -2158,7 +2440,7 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
         need((ROOT / 'js' / 'cues.js').is_file(), f'{ROOT / "js" / "cues.js"} 가 없습니다 — 스킬의 tts.mjs로 대사 시간표를 먼저 만들어 주세요')
     # sheets: 480p tiles unless --res says otherwise (an --art module: its own size, 1080p = 1×); a movie: 1080p
     o.res = o.res or (('1080p' if art else '480p') if o.screenshot else '1080p')
-    need(o.screenshot or ffmpeg_bin(), 'ffmpeg — 맥에서는 brew install ffmpeg (없으면 가상환경에 imageio-ffmpeg를 넣어 씁니다)')
+    need(o.screenshot or IN_CONTAINER or ffmpeg_bin(), 'ffmpeg — 맥에서는 brew install ffmpeg (없으면 가상환경에 imageio-ffmpeg를 넣어 씁니다)')
     try:
         import playwright  # noqa: F401
     except ImportError:
@@ -2300,8 +2582,12 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
     # named by the options and by the exact ffmpeg command a chunk is encoded with: chunks encoded another way (another
     # render.py, another ffmpeg) are never joined with these — concat would copy two kinds of stream into one file
     enc = ff_args(encoder, codec, opts['pixels'], o.quality, fps, o.png, '', opts['out_size'])
+    if IN_CONTAINER:                                   # (the host's ffmpeg encodes: its own build is part of the key)
+        enc = [host_conf()['conf'].get('ffmpeg'), host_conf()['conf'].get('encoders')] + enc[1:]
     key = hashlib.sha1(json.dumps([str(ROOT), dur, opts, enc], sort_keys=True).encode()).hexdigest()[:12]
-    work = Path(tempfile.gettempdir()) / f'motion-render-{key}'
+    # in a container the host's ffmpeg joins the chunks, so they lie where it can read them: in the project (a shared
+    # folder), .render-work/ — a dot folder the project's checks and stamp pass over; removed when the movie is made
+    work = (ROOT / '.render-work' / key) if IN_CONTAINER else Path(tempfile.gettempdir()) / f'motion-render-{key}'
     work.mkdir(parents=True, exist_ok=True)
     # chunks made from an older state of the project must not be reused: the files the frames are drawn from are stamped
     stamp = project_stamp(); sf = work / 'stamp.txt'
@@ -2318,6 +2604,7 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
     step = max(1, round(o.chunk * fps))
     parts = [(n, min(f1, n + step)) for n in range(f0, f1, step)]
     httpd, base = serve()
+    opts['host_base'] = host_base()                    # the host's GPU browser draws, when set up
     say(f'프로젝트: {ROOT}')
     say(f'{(f1 - f0) / fps:.1f}초 ({f1 - f0}프레임, {fps}fps, {size}) · 조각 {len(parts)}개 · 동시 {jobs} · '
         f'{"H.264" if codec == "h264" else "HEVC"} · 인코더 {"VideoToolbox(하드웨어)" if encoder == "videotoolbox" else ENC_NAME[encoder, codec]} · '
@@ -2379,12 +2666,10 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
     def assemble(pieces, nframes, dest):
         """join these chunk files (nframes from frame f0 on) into dest; add the narration of the same stretch (t = the
         video's t) when there is voice in it — a range render gets its own part of the track; a stretch that is still
-        the silent placeholder is left without sound. Returns the sound part of the closing line"""
-        lst = work / 'list.txt'
-        lst.write_text(''.join(f"file '{f}'\n" for f in pieces), encoding='utf-8')
+        the silent placeholder is left without sound. In a container the host's ffmpeg does it (scripts/host/media.mjs
+        assemble: the same steps, from the files in the shared folder) and the movie comes back. Returns the sound part
+        of the closing line"""
         a0, span = f0 / fps, nframes / fps
-        joined = str(work / 'joined.mp4')
-        subprocess.run([FFMPEG, '-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lst), '-c', 'copy', joined], check=True)
         # the clips that play their own sound (written by the chunks' pages), mixed with the narration as the player plays them
         cj, clipped = work / 'clips.json', []
         if o.audio and cj.exists():
@@ -2400,22 +2685,38 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
             say(f'주의: 영상 클립의 소리 정보가 없습니다(조각을 모두 이전 실행에서 가져왔고, 그때 기록이 남지 않음) — '
                 f'소리를 켠 클립(audio: true)이 있다면 이 조각 폴더를 지우고 다시 실행하세요: {work}')
         voiced = o.audio and audio.exists() and has_voice(data, a0, span)
+        if IN_CONTAINER:
+            ref = lambda p: host_file(p)
+            share = ref(pieces[0])['share']
+            same = lambda p: (lambda r: r['file'] if r['share'] == share else
+                              host_stop(f'{p} 는 조각들과 다른 공유 폴더에 있습니다 — 호스트가 한 번에 모을 수 없습니다'))(ref(p))
+            host_job('assemble', {
+                'share': share, 'pieces': [same(p) for p in pieces], 'hevc': codec == 'hevc',
+                'narration': {'file': same(audio), 'ss': round(a0, 6), 't': round(span, 6), 'layout': stereo_layout(audio)} if voiced else None,
+                'clips': [{'file': same(raw), 'at': round(at, 6)} for at, raw in clipped]}, to=str(dest))
+        else:
+            lst = work / 'list.txt'
+            lst.write_text(''.join(f"file '{f}'\n" for f in pieces), encoding='utf-8')
+            joined = str(work / 'joined.mp4')
+            subprocess.run([FFMPEG, '-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lst), '-c', 'copy', joined], check=True)
+            if voiced or clipped:
+                ins, pre, mix, k = ['-i', joined], [], [], 0     # input 0: the picture
+                if voiced:
+                    ins += ['-ss', f'{a0:.6f}', '-t', f'{span:.6f}', '-i', str(audio)]; k += 1
+                    pre.append(f'[{k}:a]aresample={SR_MIX},{LAYOUT[stereo_layout(audio)]}[n]'); mix.append('[n]')
+                for at, raw in clipped:
+                    ins += ['-f', 'f32le', '-ar', str(SR_MIX), '-ac', '2', '-i', raw]; k += 1
+                    ms = int(round(at * 1000))
+                    pre.append(f'[{k}:a]adelay={ms}|{ms}[c{k}]'); mix.append(f'[c{k}]')
+                graph = ';'.join(pre + [''.join(mix) + (f'amix=inputs={len(mix)}:normalize=0:dropout_transition=0,' if len(mix) > 1 else '') + 'apad[a]'])
+                subprocess.run([FFMPEG, '-hide_banner', '-loglevel', 'error', '-y'] + ins + ['-filter_complex', graph, '-map', '0:v', '-map', '[a]', '-shortest',
+                                '-c:v', 'copy'] + TAG + ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(dest)], check=True)
+            else:
+                subprocess.run([FFMPEG, '-hide_banner', '-loglevel', 'error', '-y', '-i', joined, '-c', 'copy'] + TAG + ['-movflags', '+faststart', str(dest)], check=True)
         if voiced or clipped:
-            ins, pre, mix, k = ['-i', joined], [], [], 0     # input 0: the picture
-            if voiced:
-                ins += ['-ss', f'{a0:.6f}', '-t', f'{span:.6f}', '-i', str(audio)]; k += 1
-                pre.append(f'[{k}:a]aresample={SR_MIX},{to_stereo(audio)}[n]'); mix.append('[n]')
-            for at, raw in clipped:
-                ins += ['-f', 'f32le', '-ar', str(SR_MIX), '-ac', '2', '-i', raw]; k += 1
-                ms = int(round(at * 1000))
-                pre.append(f'[{k}:a]adelay={ms}|{ms}[c{k}]'); mix.append(f'[c{k}]')
-            graph = ';'.join(pre + [''.join(mix) + (f'amix=inputs={len(mix)}:normalize=0:dropout_transition=0,' if len(mix) > 1 else '') + 'apad[a]'])
-            subprocess.run([FFMPEG, '-hide_banner', '-loglevel', 'error', '-y'] + ins + ['-filter_complex', graph, '-map', '0:v', '-map', '[a]', '-shortest',
-                            '-c:v', 'copy'] + TAG + ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(dest)], check=True)
             sound = '소리: ' + ' + '.join((['내레이션'] if voiced else []) + ([f'클립 소리 {len(clipped)}개'] if clipped else [])) + \
                 (' (내레이션은 이 구간 밖이 아직 임시 무음)' if voiced and data.get('placeholder') else '')
         else:
-            subprocess.run([FFMPEG, '-hide_banner', '-loglevel', 'error', '-y', '-i', joined, '-c', 'copy'] + TAG + ['-movflags', '+faststart', str(dest)], check=True)
             sound = '소리 없음' + (' (이 구간의 내레이션은 아직 임시 무음)' if o.audio and data.get('placeholder') else '')
         record_generated([dest])                         # generated.json: check.mjs accepts the movie as the skill's own
         return sound
@@ -2456,6 +2757,11 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
         say('주의: 렌더하는 동안 프로젝트 파일이 바뀌었습니다 — 조각마다 다른 상태가 찍혔을 수 있습니다')
     sound = assemble(files, f1 - f0, out)
     shutil.rmtree(work, ignore_errors=True)
+    if IN_CONTAINER:                                   # (.render-work/ itself, once no other render's chunks are in it)
+        try:
+            work.parent.rmdir()
+        except OSError:
+            pass
     say(f'완성: {out} · {(f1 - f0) / fps:.1f}초 · {size} · {sound} · 걸린 시간 {(time.time() - t0) / 60:.1f}분')
 
 

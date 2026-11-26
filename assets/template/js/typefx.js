@@ -87,7 +87,6 @@
       if (!m || !tl || !tl.labels || tl.labels[m[1]] == null) throw new Error(`TypeFX: can't resolve time "${p}" — use seconds or a cue label`);
       return tl.labels[m[1]] + (m[2] ? (m[2] === '-' ? -1 : 1) * Number(m[3]) : 0);
     }
-    const reg = (window.__typefx = window.__typefx || { rasters: [], glyphs: [] });
 
     // ---------- small DOM helpers ----------
     const cs = (n) => (window.getComputedStyle ? getComputedStyle(n) : { position: 'static', display: 'block' });
@@ -571,7 +570,6 @@
         }
       });
       const G = group('glyphs', svg || g, units, { bx: 0, by: 0, w: data.w, h: data.h, data, svg, g, paths, seed: o.seed || (seedN += 7919) });
-      reg.glyphs.push({ key, text: data.text, font: data.font });
       G.render = (t) => renderGlyphs(G, t);
       return G;
     }
@@ -646,13 +644,13 @@
     /**
      * await TX.raster(text, { family: "'Pretendard'", weight: 800, size: 160, color: '#fff', stroke, strokeWidth,
      *                         gradient: [[0,'#fff'],[1,'#59f3e0']], tracking: 0, lineHeight: 1.15, align: 'center', pad: 24, scale: 2 })
-     * Draws with a catalogue font (after loading exactly these glyphs) into an offscreen canvas. check_fonts.mjs
-     * verifies the family and that it covers every character (window.__typefx.rasters).
+     * Draws with a catalogue font (after loading exactly these glyphs) into an offscreen canvas. Use an installed family
+     * that covers every character: a canvas silently draws a missing glyph with a system font.
      */
     async function raster(text, o = {}) {
       const size = o.size || 160, weight = o.weight || 800, family = o.family || "'Pretendard'";
       const font = `${o.italic ? 'italic ' : ''}${weight} ${size}px ${family}`;
-      if (document.fonts && document.fonts.load) { try { await document.fonts.load(font, text); } catch (e) { /* reported by check_fonts */ } }
+      if (document.fonts && document.fonts.load) { try { await document.fonts.load(font, text); } catch (e) { /* drawn with what loaded */ } }
       const s = o.scale || 2, pad = o.pad == null ? Math.round(size * 0.18) : o.pad, lh = (o.lineHeight || 1.15) * size, tr = o.tracking || 0;
       const lines = String(text).split('\n');
       const meas = document.createElement('canvas').getContext('2d');
@@ -667,7 +665,6 @@
       cv.width = Math.max(1, Math.round(w * s)); cv.height = Math.max(1, Math.round(h * s));
       const c = cv.getContext('2d', { willReadFrequently: true });   // read back below (getImageData): keep it on the CPU
       const R = { canvas: cv, w, h, s, text, font, data: null, ok: !!(c && c.fillText) };
-      reg.rasters.push({ text, font, family, weight });
       if (!R.ok) return R;
       c.setTransform(s, 0, 0, s, 0, 0);
       c.font = font;

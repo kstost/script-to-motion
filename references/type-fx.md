@@ -31,7 +31,7 @@ The same words can be materialised in different ways. Each way makes different m
 
 | representation | call | units | what it can do that the others can't |
 |---|---|---|---|
-| **split** — real DOM text | `TX.split(el, { by })` | chars / words / lines | stays real text (sharp, searchable, checked by `check_fonts`), variable-font weight (`w`), CSS 3D |
+| **split** — real DOM text | `TX.split(el, { by })` | chars / words / lines | stays real text (sharp, searchable), variable-font weight (`w`), CSS 3D |
 | **copies** — exact overlays of an element | `TX.copies(el, …)`, `TX.shatter`, `TX.glitch`, `TX.extrude` | clipped/tinted clones | cut the text anywhere (glass shards, glitch bands), stack it (solid block letters, true Z depth) |
 | **glyph pieces** — outlines from the font | `TX.glyphs(el, key)` | pieces (a jamo, a stroke, the dot of an i) or glyphs | Hangul splitting into its jamo, bending the letter shapes (liquid, melt, shock waves), drawing them on, morphs, 3D extrusion |
 | **raster tiles** — the text as pixels | `await TX.raster(text)` → `TX.tiles(R)` | tiles (2–14 px) | dust, sand and particles that keep the exact look of the letters; per-row/column pixel warps (ripple, heat haze) |
@@ -245,7 +245,7 @@ node <skill>/scripts/text_to_paths.mjs <dir> --list
   darker patches where fading pieces overlap, and seams on bevelled 3D. Merged, a Hangul piece is a jamo ("해연" →
   ㅎ ㅐ ㅇ ㅕ ㄴ), and assembling a syllable from its jamo is something only Korean type can do. `--strokes` keeps
   the overlapping strokes as separate pieces (finer debris) and accepts those artefacts. Look at the result with
-  `--range`.
+  `render.py --screenshot --at` moments across the effect.
 - `TX.deform(G, { from, to, fill }, (x, y, s, piece, unit) => [dx, dy])` bends every outline point (block coords;
   `piece.c` centroid, `piece.b` bbox). Unit channels (scatter, jelly…) still apply on top.
 - `TX.shapes(key)` gives polygons (outer + holes, y up, centred) for three.js `ExtrudeGeometry`. Bevelled, lit
@@ -264,13 +264,13 @@ TX.ripple(g, a, b);  TX.dissolve(g, at, { sweep: 0.8 });
 ```
 
 - `raster` draws with an installed family (catalogue or Google Fonts `ofl/`, fonts.md) after loading exactly those
-  glyphs. Use only an installed family that has every character, because a canvas would silently use a system font
-  (`check_fonts.mjs` catches this when the user asks for it). It also takes
+  glyphs. Use only an installed family that has every character, because a canvas would silently use a system font.
+  It also takes
   `gradient`, `stroke`, `tracking`, `lineHeight` and multi-line `\n`.
 - Tiles at home are drawn as one image, so the text stays crisp until a tile moves. Moved tiles are drawn one by
   one (`mode: 'dot'` fills squares of the tile's colour, faster for 2–3 px particles).
 - Cost grows with the number of moving tiles. In the gallery, size 5 over a full line had p95 ≈ 5 ms and dot tiles
-  of size 3 peaked at 15 ms. Use size ≥ 4 for whole lines and measure with `--perf`.
+  of size 3 peaked at 15 ms. Use size ≥ 4 for whole lines and ask the user to check playback with `index.html?watch`.
 - `TX.warp(g, { from, to, axis: 'x'|'y', strip: 2 }, (v, s) => offset)` shifts rows (axis x) or columns (axis y).
 
 ## 10. With the timeline, FXKit and 3D
@@ -310,10 +310,9 @@ TX.ripple(g, a, b);  TX.dissolve(g, at, { sweep: 0.8 });
   the camera a few px off after a seek.
 - `render.py --screenshot --at …` on the frames of every break, swap and landing (the frame before, the frame of, the
   frame after): one-frame pops (the swap from original to copies, a unit reset at a window edge) show up only there.
-- `snapshot.mjs --perf`: JavaScript time per frame. Painting many large copies or blurred units also costs GPU
-  time that headless Chromium doesn't measure, so watch the real playback once.
-- `check.mjs` verifies `js/glyphs.js` provenance; `check_fonts.mjs` (only when the user asks for it) checks DOM
-  glyphs, outline provenance and canvas-text coverage.
+- Painting many large copies or blurred units costs frame time that headless Chromium doesn't measure, so the user
+  watches the real playback once (`index.html?watch`).
+- `check.mjs` verifies `js/glyphs.js` provenance; `render.py` checks DOM glyphs and canvas text while it renders the MP4.
 - Layout warnings ignore decorative copies (`[data-fx-copy]`), units of one group crossing each other, and units an
   effect is moving.
 

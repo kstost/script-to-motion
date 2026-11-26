@@ -115,7 +115,7 @@ pauses in a take: you read the take and say where the phrase starts.
 
 From then on `when()` returns that moment — numbers land on the word that says them, a highlighter sweeps under the
 spoken word. Set a time for every phrase the scenes anchor with `when()` on a recorded cue: for any other the player
-uses the estimate and warns once (errscan.mjs lists them); check.mjs warns when `js/sync.js` doesn't say what
+uses the estimate and warns once in the console; check.mjs warns when `js/sync.js` doesn't say what
 script.json sets. An `at` belongs to its take, like a cut: after a re-take sync.mjs reports it unused — read the new
 take and set it again. A changed cut needs `tts.mjs` then `sync.mjs` (the times stay: they are on the take's own clock).
 Placeholder cues have no take; their `when()` keeps the estimate until they are recorded.

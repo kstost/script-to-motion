@@ -196,8 +196,8 @@ The user records the screen in real time, so a dropped frame is in the video. Bu
 - The canvas renders at the on-screen resolution × DPR, capped at 2× for FX (`maxPixelRatio`). For a slow machine:
   record with `?fxq=0.75` (or 0.5) — a lower canvas resolution, same picture otherwise. Never change quality mid-take.
 - Hide FX scenes you're not in (`scene()` visibility) and skip `fx.render` when the canvas is hidden for long stretches.
-- `snapshot.mjs --perf` shows JS time per seek; GPU time can't be measured without a GPU — ask the user to play the
-  FX beats once at full screen before recording, and mention `?fxq` in the hand-off.
+- GPU time can't be measured without a GPU — ask the user to play the
+  FX beats once at full screen before recording (`index.html?watch`), and mention `?fxq` in the hand-off.
 
 ## 9. Pitfalls that were actually hit
 

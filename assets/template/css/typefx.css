@@ -8,7 +8,7 @@
 .tx-o { display: contents; }
 
 /* copies (shards, glitch bands, extrusion layers, smear ghosts): exact overlays of the original box.
-   aria-hidden + data-fx-copy: snapshot.mjs does not count them as overlapping text; check_fonts still checks their glyphs */
+   aria-hidden + data-fx-copy: snapshot.mjs does not count them as overlapping text */
 .tx-copies { position: absolute; left: 0; top: 0; pointer-events: none; visibility: hidden; }
 .tx-copy { position: absolute; left: 0; top: 0; width: 100%; height: 100%; box-sizing: border-box; }
 
