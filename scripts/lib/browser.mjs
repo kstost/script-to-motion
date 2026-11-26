@@ -103,11 +103,30 @@ export async function hostBrowser(file, chromium) {
     stop(`the host's browser (${cfg.ws}) did not answer (${String(err.message || err).split('\n')[0].slice(0, 160)})`);
   }
 }
-/** connect to the host's browser server. A Playwright server bound to a loopback address accepts only the Host names
- *  localhost / 127.0.0.1 / [::1] (its DNS-rebinding check, any port); one bound elsewhere accepts any — so the header
- *  `localhost` always passes, whatever address this machine reaches the host by */
+/** the file the host server writes into each shared folder at every start: a random id, its token for that start */
+export const HOST_TOKEN_FILE = '.host-server-token';
+/** the host server's token for this start, read from the token file in a shared folder here (the remote setup's
+ *  [here, there] pairs) — or null when none of them holds one (the server is not running, or this machine mounts
+ *  none of its folders). Read anew for every request: a restarted server has a new one */
+export function hostToken(cfg) {
+  for (const [here] of (cfg && cfg.paths) || []) {
+    try {
+      const t = fs.readFileSync(path.join(here, HOST_TOKEN_FILE), 'utf8').trim();
+      if (/^[0-9a-f-]{36}$/i.test(t)) return t;
+    } catch { /* not this folder */ }
+  }
+  return null;
+}
+/** the headers of every request to the host server: its Host check takes only a loopback name (`localhost` always
+ *  passes, whatever address this machine reaches the host by), the tool's name for its log, and the token */
+export function hostHeaders(cfg) {
+  const t = hostToken(cfg);
+  return { host: 'localhost', ...TOOL_HEADER, ...(t ? { 'x-host-token': t } : {}) };
+}
+/** connect to the host's browser server (host-server.mjs /pw) */
 export async function connectHost(cfg, chromium) {
-  return chromium.connect(cfg.ws, { headers: { host: 'localhost', ...TOOL_HEADER } });
+  if (!hostToken(cfg)) throw new Error(`no ${HOST_TOKEN_FILE} in ${((cfg && cfg.paths) || []).map((p) => p[0]).join(', ') || 'any shared folder'} — the host server is not running (or this machine mounts none of its folders)`);
+  return chromium.connect(cfg.ws, { headers: hostHeaders(cfg) });
 }
 /** the header the host server's log names a run by: the tool and its arguments as given — a path cut to its last part
  *  (the project's folder name), a long value shortened — percent-encoded, as a header carries ASCII only */

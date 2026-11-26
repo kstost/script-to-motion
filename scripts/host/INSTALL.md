@@ -84,16 +84,46 @@ node "$HOME/Library/Application Support/script-to-motion/host/host-server.mjs"
 정상이면 이렇게 나옵니다.
 
 ```
-host server: ws://127.0.0.1:47801/pw · playwright-core 1.64.1
+host server: ws://127.0.0.1:47801/pw · playwright-core 1.64.1 · every request needs this start's token
   shared: /Users/kst/VMIMGS/vmware_ubuntu_shared
+  browser: /Applications/Google Chrome.app · sandbox checked and holding (closed: …) · Chrome's own sandbox on · WebGL ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, …)
   ffmpeg: /opt/homebrew/Cellar/ffmpeg/9.0.2/bin/ffmpeg · encoders: h264_videotoolbox, hevc_videotoolbox, …
   blender: 5.1.2 · sandbox checked and holding · GPU (Metal: Apple M3 Pro …) · 6 measured grant(s) …
 in the container, once: node <skill>/scripts/setup_browser.mjs --remote ws://host.docker.internal:47801/pw
 ```
 
-- `checking the Blender sandbox …`가 먼저 나오고 몇 초 걸립니다. Blender가 샌드박스 안에서 제대로 막히는지 시험합니다.
-- 서버를 켜면 공유 폴더마다 `.host-server-token` 파일을 씁니다. 컨테이너가 이 파일로 같은 폴더를 찾습니다. 서버를 끄면
-  지웁니다.
+- `checking the browser's sandbox …`, `checking the Blender sandbox …`가 먼저 나오고 몇 초 걸립니다. Chrome과 Blender가
+  샌드박스 안에서 제대로 막히는지 시험합니다(아래 「Chrome 샌드박스」).
+- `browser:` 줄의 `WebGL`에 `Metal`이 보이면 Chrome이 GPU로 그립니다. `Chrome's own sandbox`는 Chrome 자신의
+  샌드박스입니다. `off`이면 그 아래 `browser:` 줄에 이유가 나옵니다(macOS가 샌드박스 안의 샌드박스를 거부한 경우 등).
+  이때도 바깥 샌드박스는 그대로 막고 있습니다.
+- 서버를 켜면 공유 폴더마다 `.host-server-token` 파일을 씁니다. 켤 때마다 새로 만드는 무작위 값입니다. 두 가지에 씁니다.
+  - 컨테이너가 이 파일로 같은 폴더를 찾습니다.
+  - 컨테이너 도구는 요청마다 이 파일의 내용을 함께 보냅니다. 서버는 이 값이 없는 요청을 거부합니다(`/config` 조회만
+    예외). 공유 폴더를 읽을 수 있는 쪽, 곧 컨테이너만 서버를 쓸 수 있습니다.
+- 서버를 끄면 토큰 파일을 지웁니다.
+
+### Chrome 샌드박스
+
+Chrome은 macOS 샌드박스 안에서 돕니다. 컨테이너가 Chrome을 움직여 Mac의 파일을 읽거나 쓰지 못하게 하려는 것입니다.
+이것이 없으면 `file://` 주소로 홈 폴더의 아무 파일이나 열어 읽을 수 있습니다.
+
+| 막는 것 | 예외 |
+|---|---|
+| `/Users`(모든 홈 폴더)와 `/Volumes`(다른 디스크)의 파일 내용, 폴더 목록 읽기 | 공유 폴더 |
+| 파일 쓰기 | 사용자 임시 폴더와 캐시 폴더(Chrome 프로필, GPU 셰이더 캐시), `/dev` |
+| 다른 프로그램 실행 | Chrome 앱 안의 프로그램(Chrome의 도우미 프로세스) |
+| 네트워크(IP, 들어오고 나가는 것 모두) | 없음. 영상 페이지는 로컬 파일만 씁니다 |
+
+- 막지 않는 것: 파일이 있는지와 크기(경로를 따라가려면 필요합니다), 홈 폴더 밖의 시스템 파일과 임시 폴더 읽기.
+- 서버는 켤 때마다 시험합니다. `~/Library/Caches/script-to-motion/browser-check`에 무작위 값을 적은 파일을 만들고,
+  Chrome이 그 파일을 세 가지 길(그 경로, `/System/Volumes/Data`를 거친 경로, 임시 폴더의 링크)로 읽지 못하는지, 공유
+  폴더의 토큰 파일은 읽는지 봅니다. 시험 파일은 바로 지웁니다. 홈 폴더의 파일을 읽으면 서버가 켜지지 않습니다.
+- Chrome 자신의 샌드박스(웹 페이지가 깨졌을 때를 막는 것)도 켜려고 먼저 시도합니다. Playwright는 따로 말하지 않으면 이것을
+  끕니다. macOS가 바깥 샌드박스 안에서 이것을 허락하지 않거나, 이것을 켜면 GPU로 그리지 못하면 끄고 켭니다. 이 샌드박스가
+  생기기 전에도 꺼져 있었습니다.
+- Chrome은 `/Applications`에 설치되어 있어야 합니다(홈 폴더 안의 Chrome은 샌드박스가 막습니다). 다른 위치는 `config.json`에
+  `"chrome": "<Chrome 실행 파일 경로>"`.
 
 ### 3-5. 컨테이너: 연결 (한 번)
 
@@ -120,7 +150,9 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
 ```
 
 `"playwright": "1.64.1"`, `"ffmpeg": true`, `"blender": "5.1.2"`, `"blenderDevice": "METAL"`가 보이면 모두 켜진 것입니다.
-`Host: localhost`를 빼면 서버가 답하지 않습니다(웹 페이지가 서버를 부르지 못하게 하는 장치입니다).
+`shared`에는 공유 폴더마다 토큰 자체가 아니라 그 해시(`tokenHash`)만 나옵니다.
+`Host: localhost`를 빼면 서버가 답하지 않습니다(웹 페이지가 서버를 부르지 못하게 하는 장치입니다). `/config` 말고 다른
+요청은 토큰도 있어야 합니다. 컨테이너 도구들은 알아서 보냅니다.
 
 ## 4. 구동 (평소)
 
@@ -149,7 +181,10 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
   ```
   - 찍히는 것: 시각, 종류(browser, ffmpeg, video, blender), 작업 이름, 공유 폴더 기준 파일 경로, 결과, 시간. 스크립트나
     파일 내용은 찍지 않습니다. 도구가 보낸 값에 든 제어 문자는 `?`로 바꿔 찍습니다.
-  - `refused`: 이 Mac 자신이 아닌 주소로 온 요청을 거부한 기록입니다. 평소에는 나오지 않습니다.
+  - `refused`: 서버가 거부한 요청입니다. 평소에는 나오지 않습니다. 뒤에 이유가 붙습니다.
+    - `is not this machine's own name`: 이 Mac 자신이 아닌 주소로 온 요청
+    - `from a web page`: 웹 페이지가 보낸 요청(`Origin` 헤더가 있음)
+    - `no valid token`: 토큰이 없거나 틀린 요청. 서버를 다시 켜기 전의 토큰을 보냈거나, 컨테이너의 스킬이 예전 버전입니다
   - `/config` 조회는 찍지 않습니다.
 - **두 번 켜면**: 두 번째는 `port 47801 is in use — is the host server already running?`을 내고 아무것도 건드리지 않고
   끝납니다.
@@ -183,7 +218,12 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
 | `no …/config.json` | 설치를 안 했습니다. 3-1 |
 | `"shared" lists no folder` / `… is not a folder` | `config.json`의 `shared` 경로 확인 |
 | `port 47801 is in use` | 이미 켜져 있습니다. 다시 켜려면 켜져 있는 쪽을 Ctrl+C로 먼저 끄기 |
-| `Chrome did not start` | Google Chrome 설치 확인 |
+| `the browser did not pass its sandbox check` | 그 아래 시도한 방법과 이유, 샌드박스가 거부한 것(시스템 로그)이 나옵니다. 그 내용을 알려 주세요 |
+| `the browser read … — its sandbox does not hold` | 샌드박스가 홈 폴더를 막지 못했습니다. 서버가 켜지지 않습니다. 그 줄을 알려 주세요 |
+| `Chrome did not start` / `no Chrome at …` | Google Chrome이 `/Applications`에 있는지 확인. 다른 위치면 `config.json`에 `"chrome"` |
+| `Chrome at …: the browser's sandbox closes /Users and /Volumes` | Chrome을 `/Applications`에 설치 |
+| `the temporary folder … lies under /Users` | `TMPDIR`을 홈 폴더 밖으로(기본값이면 나오지 않습니다) |
+| 컨테이너 도구가 `no valid X-Host-Token` / `.host-server-token 이 없습니다`라며 멈춤 | 서버가 꺼져 있거나, 컨테이너의 스킬이 예전 버전입니다. 서버를 켜고, 컨테이너에서 3-5를 다시 |
 | `ffmpeg: none — install it` | `brew install ffmpeg`, 또는 `config.json`에 `"ffmpeg"` 경로 |
 | `config.json "ffmpeg"/"blender": … is inside a shared folder` | 그 프로그램을 공유 폴더 밖으로 옮기기 |
 | `blender: off — …` | 뒤에 나오는 이유를 보고 `BLENDER.md` 「켜졌는지 확인」의 표 |
@@ -199,4 +239,6 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
 | Blender 측정 결과 | 설치본의 `blender-grants.json` |
 | Cycles 커널 캐시 (지워도 됨) | `~/Library/Caches/script-to-motion/blender` |
 | Blender 셰이더 캐시 (지워도 됨) | `$(getconf DARWIN_USER_CACHE_DIR)org.blenderfoundation.blender` |
+| Chrome 샌드박스 시험 파일 (켤 때 잠깐 생기고 지워짐) | `~/Library/Caches/script-to-motion/browser-check` |
+| Chrome 샌드박스 프로필과 실행기 (켜져 있는 동안만) | 임시 폴더의 `host-browser-…` |
 | 컨테이너의 연결 기록 | 컨테이너의 `~/.cache/motion-video-deps/remote-browser.json` |

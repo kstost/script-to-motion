@@ -48,10 +48,12 @@ const has = (cmd) => run('sh', ['-c', `command -v ${cmd}`]).status === 0;
 //   node setup_browser.mjs --remote ws://host.docker.internal:47801/pw     [--map HERE=THERE …: set the pairing yourself]
 //   node setup_browser.mjs --remote off
 // The host runs scripts/host/host-server.mjs (its playwright-core the same minor version as this folder's). Its /config
-// names the host folders the container mounts, each with a token file it wrote there; the folder here that holds the
-// same token file is the same folder — the pairing is read off the files, not guessed. Then the host's browser opens
-// that token file through the host path (it sees the files), the WebGL renderer is read, and it all goes into
-// remote-browser.json: snapshot.mjs opens the video's page there from the host's copy of the files, render.py too.
+// names the host folders the container mounts, each with a token file it wrote there (named in /config by its SHA-256
+// only); the folder here that holds a token file with that hash is the same folder — the pairing is read off the
+// files, not guessed. Then the host's browser opens that token file through the host path (it sees the files), the
+// WebGL renderer is read, and it all goes into remote-browser.json: snapshot.mjs opens the video's page there from the
+// host's copy of the files, render.py too. Every request the tools send carries the token (read from the file anew
+// each time: a restarted server has a new one) — the server answers nothing else but /config.
 if (process.argv.includes('--remote')) {
   const http = await import('node:http');
   const { pathToFileURL } = await import('node:url');
@@ -69,7 +71,7 @@ if (process.argv.includes('--remote')) {
   try { ({ chromium } = await import('playwright-core')); } catch { die(`playwright-core is not installed here: run node ${path.join(here, 'setup_browser.mjs')} first`); }
   const { connectHost } = await import('./lib/browser.mjs');
   const version = JSON.parse(fs.readFileSync(path.join(here, 'node_modules', 'playwright-core', 'package.json'), 'utf8')).version;
-  const onHost = `on the host: cd <skill>/scripts/host && npm install && node host-server.mjs   (playwright-core ${version}, the same as here)`;
+  const onHost = `on the host: node install.mjs in the skill's scripts/host (installs or updates it outside the shared folders), then node "<the installed folder>/host-server.mjs"   (playwright-core ${version}, the same as here)`;
 
   // 1. the server's /config (the Host header names a loopback address: the server answers no other — DNS rebinding)
   const conf = await new Promise((ok) => {
@@ -93,9 +95,13 @@ if (process.argv.includes('--remote')) {
       mounts = mounts.concat(fs.readFileSync('/proc/self/mountinfo', 'utf8').split('\n')
         .map((l) => l.split(' ')[4]).filter(Boolean).map((m) => m.replace(/\\(\d{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)))));
     } catch { /* no mount table: only / is looked at */ }
-    for (const { host, token } of conf.shared || []) {
+    // /config names each folder's token by its SHA-256 only: the token itself is read here, from the file
+    const crypto = await import('node:crypto');
+    const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
+    if ((conf.shared || []).some((s) => !s.tokenHash)) die(`the host server is an older version (its /config names no token hash): ${onHost}`);
+    for (const { host, tokenHash } of conf.shared || []) {
       const here2 = [...new Set(mounts)].find((m) => {
-        try { return fs.readFileSync(path.join(m, '.host-server-token'), 'utf8').trim() === token; } catch { return false; }
+        try { return sha(fs.readFileSync(path.join(m, '.host-server-token'), 'utf8').trim()) === tokenHash; } catch { return false; }
       });
       if (here2) paths.push([here2, host]);
       else say(`  ${host} on the host: no folder here holds its token file — this machine doesn't mount it`);
@@ -109,10 +115,11 @@ if (process.argv.includes('--remote')) {
   try { b = await connectHost(cfg, chromium); } catch (err) { die(`${ws}: ${String(err.message || err).split('\n')[0].slice(0, 200)}\n  ${onHost}`); }
   const page = await b.newPage();
   for (const [h, there] of paths) {
-    const tok = (conf.shared || []).find((s) => s.host === there);
-    if (!tok) continue;
+    if (!(conf.shared || []).some((s) => s.host === there)) continue;
+    let mine = '';
+    try { mine = fs.readFileSync(path.join(h, '.host-server-token'), 'utf8').trim(); } catch { /* below */ }
     const seen = await page.goto(pathToFileURL(path.join(there, '.host-server-token')).href).then(() => page.evaluate(() => document.body.innerText.trim())).catch(() => '');
-    if (seen !== tok.token) { await b.close(); die(`the host's browser can't read ${there} — check scripts/host/config.json on the host`); }
+    if (!mine || seen !== mine) { await b.close(); die(`the host's browser can't read ${there} — check scripts/host/config.json on the host`); }
   }
   const gl = await page.evaluate(() => {
     const g = document.createElement('canvas').getContext('webgl2');

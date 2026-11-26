@@ -14,7 +14,9 @@
     ```
 - **호스트 서버를 공유 폴더 안의 사본으로 켜지 않습니다.** 항상 설치본(`~/Library/Application Support/script-to-motion/host`)
   으로 켭니다. 공유 폴더 안에서 켜면 서버가 거부합니다.
-- **Blender, ffmpeg를 공유 폴더 안에 두지 않습니다.** 컨테이너가 바꿔치기할 수 있어서 서버가 거부합니다.
+- **Blender, ffmpeg, Chrome을 공유 폴더 안에 두지 않습니다.** 컨테이너가 바꿔치기할 수 있어서 서버가 거부합니다.
+- **공유 폴더의 `.host-server-token` 파일을 다른 곳에 옮기거나 알려 주지 않습니다.** 이 값이 있으면 서버를 쓸 수 있습니다.
+  서버를 다시 켜면 새 값으로 바뀝니다.
 
 ## 서버 켜기
 
@@ -24,7 +26,11 @@ node "$HOME/Library/Application Support/script-to-motion/host/host-server.mjs"
 
 - 컨테이너에서 브라우저, ffmpeg, Blender를 쓰려면 이 서버가 켜져 있어야 합니다. 꺼져 있으면 도구들이 멈추고 켜는 방법을
   알려 줍니다.
+- 켤 때 나오는 `browser:` 줄이 `sandbox checked and holding`이고 `WebGL`에 `Metal`이 보이면 정상입니다. Chrome이
+  샌드박스 안에서 홈 폴더를 읽지 못하는지 켤 때마다 시험합니다. 막지 못하면 서버가 켜지지 않습니다.
 - 켤 때 나오는 `blender:` 줄이 `GPU (Metal: …) · 6 measured grant(s)`면 정상입니다. `off`면 그 뒤에 이유가 나옵니다.
+- 서버를 다시 켜면 토큰이 바뀝니다. 컨테이너 도구들은 공유 폴더의 토큰 파일을 요청마다 새로 읽으므로 따로 할 일은
+  없습니다.
 
 ## 이럴 때 할 일
 

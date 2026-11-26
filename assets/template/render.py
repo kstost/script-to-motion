@@ -674,6 +674,30 @@ def _tool_header():
     return {'X-Motion-Tool': quote(name, safe=' ./-_,:=')}
 
 
+HOST_TOKEN_FILE = '.host-server-token'
+
+
+def _host_token():
+    """the host server's token for this start: the content of the token file it wrote into a shared folder (read here
+    from the remote setup's [here, there] pairs, anew for every request — a restarted server has a new one). Every
+    request but /config carries it; None when no shared folder here holds one (the server is not running)"""
+    for pair in (remote_config() or {}).get('paths') or []:
+        try:
+            t = (Path(pair[0]) / HOST_TOKEN_FILE).read_text(encoding='utf-8').strip()
+        except (OSError, IndexError, TypeError):
+            continue
+        if re.fullmatch(r'[0-9a-fA-F-]{36}', t):
+            return t
+    return None
+
+
+def _host_headers():
+    """the headers of every request to the host server: its Host check takes only a loopback name, the tool's name for
+    its log (_tool_header), and the token (_host_token)"""
+    t = _host_token()
+    return {'Host': 'localhost', **_tool_header(), **({'X-Host-Token': t} if t else {})}
+
+
 def host_job(job, params, upload=b'', to=None):
     """POST /ffmpeg/<job> to the host server (scripts/host/media.mjs): the job's values as one JSON line, then the upload.
     Returns the answer's bytes, or with `to` streams them into that file (through a temporary name; a short answer
@@ -684,7 +708,7 @@ def host_job(job, params, upload=b'', to=None):
     c = http.client.HTTPConnection(u.hostname, u.port or 80)
     try:
         c.request('POST', f'/ffmpeg/{job}', body=json.dumps(params).encode('utf-8') + b'\n' + (upload or b''),
-                  headers={'Host': 'localhost', 'Content-Type': 'application/x-host-job', **_tool_header()})
+                  headers={**_host_headers(), 'Content-Type': 'application/x-host-job'})
         r = c.getresponse()
         if r.status != 200:
             raise RuntimeError(f'호스트 ffmpeg({job}): {_server_msg(r.read()) or r.status}')
@@ -721,8 +745,7 @@ class HostEncode:
         self.out, self.err, self.code, self.ended = out, '', None, False
         self.conn = http.client.HTTPConnection(u.hostname, u.port or 80)
         self.conn.putrequest('POST', '/ffmpeg/encode-video', skip_host=True, skip_accept_encoding=True)
-        for k, v in (('Host', 'localhost'), ('Content-Type', 'application/x-host-job'), ('Transfer-Encoding', 'chunked'),
-                     *_tool_header().items()):
+        for k, v in (*_host_headers().items(), ('Content-Type', 'application/x-host-job'), ('Transfer-Encoding', 'chunked')):
             self.conn.putheader(k, v)
         self.conn.endheaders()
         self.stdin = self
@@ -784,9 +807,12 @@ class HostEncode:
 
 
 def host_browser(pw):
-    """the host's GPU browser (the host server's /pw): a Playwright server bound to a loopback address accepts only the
-    Host names localhost / 127.0.0.1 / [::1] (its DNS-rebinding check), so `localhost` is sent. Raises when it can't"""
-    return pw.chromium.connect(host_conf()['cfg']['ws'], headers={'host': 'localhost', **_tool_header()})
+    """the host's GPU browser (the host server's /pw), with the headers every request to it carries (_host_headers).
+    Raises when it can't"""
+    cfg = host_conf()['cfg']
+    if not _host_token():
+        raise RuntimeError(f'공유 폴더에 {HOST_TOKEN_FILE} 이 없습니다 — 호스트 서버가 꺼져 있습니다')
+    return pw.chromium.connect(cfg['ws'], headers={k.lower(): v for k, v in _host_headers().items()})
 
 
 def launch(pw, gpu, host=None):
@@ -2013,13 +2039,13 @@ def video_host(src):
 
 
 def host_call(url, path, body=None, headers_too=False):
-    """GET (body None) or POST JSON to the host's server — its Host check takes only a loopback name, which this tool
-    sends. Returns the body (with headers_too: (body, headers)); a status other than 200 raises with the server's own
+    """GET (body None) or POST JSON to the host's server, with the headers every request to it carries (_host_headers).
+    Returns the body (with headers_too: (body, headers)); a status other than 200 raises with the server's own
     message"""
     import urllib.request, urllib.error, http.client
     data = None if body is None else json.dumps(body).encode('utf-8')
     req = urllib.request.Request(url + path, data=data, method='GET' if body is None else 'POST',
-                                 headers={'Host': 'localhost', **_tool_header(),
+                                 headers={**_host_headers(),
                                           **({} if body is None else {'Content-Type': 'application/json'})})
     try:
         with urllib.request.urlopen(req) as r:

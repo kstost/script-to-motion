@@ -35,7 +35,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { projectOf, recordGenerated, forgetGenerated, sha256File, filesUnder } from './lib/generated.mjs';
-import { remoteConfig, TOOL_HEADER } from './lib/browser.mjs';
+import { remoteConfig, hostHeaders } from './lib/browser.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BASE = path.join(os.homedir(), '.cache', 'motion-video-deps', 'blender');
@@ -50,7 +50,7 @@ const die = (m, code = 1) => { console.error('✖ ' + m); process.exit(code); };
 const hostCall = (u, pathname, body) => new Promise((ok, bad) => {
   const data = body === undefined ? null : JSON.stringify(body);
   const r = http.request({ host: u.hostname, port: u.port || 80, path: pathname, method: data ? 'POST' : 'GET',
-    headers: { host: 'localhost', ...TOOL_HEADER, ...(data ? { 'content-type': 'application/json' } : {}) } }, (res) => {
+    headers: { ...hostHeaders(remoteConfig()), ...(data ? { 'content-type': 'application/json' } : {}) } }, (res) => {
     let t = ''; res.setEncoding('utf8'); res.on('data', (d) => { t += d; });
     res.on('end', () => { let j = null; try { j = JSON.parse(t); } catch { /* below */ } (res.statusCode === 200 && j ? ok(j) : bad(new Error((j && j.error) || `HTTP ${res.statusCode}`))); });
   });

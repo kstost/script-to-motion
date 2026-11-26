@@ -87,12 +87,13 @@ Nothing is written outside the user's cache unless `--system` is used.
      ```bash
      node <skill>/scripts/setup_browser.mjs --remote ws://host.docker.internal:47801/pw
      ```
-     The server answers `/config` with its shared folders, each with a token file it wrote there at start; the folder
-     here that holds the same token file is the same folder, so the pairing (`/shared` here = `/Users/…` on the Mac) is
-     read off the files, wherever the container mounts them (`--map HERE=THERE` sets it by hand). The host's browser
-     then reads the token file through the host path, the WebGL renderer is checked (`ANGLE Metal Renderer: …`), and it
-     all goes into `~/.cache/motion-video-deps/remote-browser.json` (`--remote off` removes it). In a container,
-     `setup_browser.mjs` without `--remote` installs only the npm packages and points here: no browser is set up.
+     At every start the server writes a token file (`.host-server-token`, a random id) into each shared folder, and
+     `/config` names each folder with that token's SHA-256 only; the folder here that holds a token file with the same
+     hash is the same folder, so the pairing (`/shared` here = `/Users/…` on the Mac) is read off the files, wherever
+     the container mounts them (`--map HERE=THERE` sets it by hand). The host's browser then reads the token file
+     through the host path, the WebGL renderer is checked (`ANGLE Metal Renderer: …`), and it all goes into
+     `~/.cache/motion-video-deps/remote-browser.json` (`--remote off` removes it). In a container, `setup_browser.mjs`
+     without `--remote` installs only the npm packages and points here: no browser is set up.
 
   What runs there:
   - **Pages**: `snapshot.mjs`, `render.py` (sheets, `--art`, MP4 frames), `wave.mjs`, `stills.mjs`, `dub.mjs`,
@@ -128,9 +129,21 @@ Nothing is written outside the user's cache unless `--system` is used.
     inside a very conservative sandbox (blender-mcp.md §10b); the sandbox is checked at the server's start and Blender
     jobs stay off unless it holds. Installing Blender on the Mac for it (no MCP add-on there) and measuring what its sandbox needs for the GPU
     (`blender-measure.mjs`): `scripts/host/BLENDER.md`.
-  It listens on the host's loopback only (`host.docker.internal` reaches it) and, like Playwright's own server, answers
-  only a loopback `Host` header (the tools send one; a web page can't). Its `playwright-core` must share the minor
-  version of `scripts/package.json` and of render.py's Python Playwright.
+  - **The browser in a sandbox**: the host's Chrome runs inside a macOS sandbox (`scripts/host/browser-sandbox.mjs`)
+    that closes reading the home folder and other disks (but the shared folders), writing anywhere (but its own
+    temporary and cache folders), running other programs and the network over IP. Without it, whoever drives the
+    browser could read any of the user's files off a `file://` page or save a download anywhere through DevTools.
+    At every start, before any tool can connect, a page must fail to read a secret the server put under the home folder
+    (by its path, through `/System/Volumes/Data`, through a link) and must read every shared folder's token file; a
+    secret read stops the server. Chrome's own sandbox is asked for too (Playwright turns it off unless told); where
+    macOS refuses it inside the outer one, Chrome runs with it off, and the start line says which.
+  - **Who may ask**: it listens on the host's loopback only (`host.docker.internal` reaches it) and, like Playwright's
+    own server, answers only a loopback `Host` header; a request with an `Origin` header (what browsers add) is refused;
+    and every request but `/config` carries this start's token in `X-Host-Token` — the token file's content, read by the
+    tools from the shared folder anew for every request (`lib/browser.mjs` `hostHeaders`, render.py `_host_headers`), so
+    only what can read a shared folder can use the server, and a web page open on the Mac can't. A tool that finds no
+    token file stops and says the server is not running. Its `playwright-core` must share the minor version of
+    `scripts/package.json` and of render.py's Python Playwright.
 - **No fonts / no CJK fonts**: pages must carry their own fonts (new_project.mjs installs the SIL OFL 1.1 core fonts into `fonts/`). If a page relies on
   system fonts, text renders as boxes — install fonts in user space: copy `.ttf/.otf` into `~/.local/share/fonts`
   and run `fc-cache -f`. `snapshot.mjs` embeds Pretendard for its own labels.

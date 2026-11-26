@@ -12,19 +12,22 @@
  *
  * config.json, next to the installed copy (this machine's, not in the repo — config.example.json shows the form):
  *   { "shared": ["/Users/me/shared"], "port": 47801, "ffmpeg": "/opt/homebrew/bin/ffmpeg" (optional),
- *     "blender": "/Applications/Blender.app/Contents/MacOS/Blender" (optional) }
+ *     "blender": "/Applications/Blender.app/Contents/MacOS/Blender" (optional),
+ *     "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" (optional; this is the default) }
  *   shared: the host folders the container mounts (Docker's file sharing). The container's tools open the video's
  *   page from the host's copy of the files, so they must know where a container folder lives here.
  *
  * One port, six things on it:
- *   GET /config     { playwright, ws, shared: [{ host, token }], ffmpeg, media, ffprobe, encoders, blender, blenderWhy }
- *                   — at start a token file (.host-server-token,
- *                   a random id) is written into each shared folder; the container finds which of its own folders holds
- *                   the same file, so the pairing is read off the files themselves, wherever the container mounts them.
- *                   The token files are removed when the server stops (only if they still hold its own token).
+ *   GET /config     { playwright, ws, auth, shared: [{ host, tokenHash }], ffmpeg, media, ffprobe, encoders, blender, … }
+ *                   — at start a token file (.host-server-token, a random id) is written into each shared folder; the
+ *                   container finds which of its own folders holds a file with the same SHA-256, so the pairing is read
+ *                   off the files themselves, wherever the container mounts them. The token files are removed when the
+ *                   server stops (only if they still hold its own token).
  *   WebSocket /pw   passed through to the Playwright server inside (on a free loopback port). Every connection gets its
  *                   own browser contexts in the one Chrome: tools running at the same time don't share pages, and one
- *                   tool closing doesn't close the browser.
+ *                   tool closing doesn't close the browser. Chrome runs inside a sandbox that closes the home folder
+ *                   (but the shared folders), writing (but its temporary folders), other programs and the network —
+ *                   browser-sandbox.mjs; checked at every start.
  *   POST /video/…   the host's ffmpeg for a video file's frames (render.py <file> --screenshot): two fixed jobs, every
  *                   value checked, frames streamed back — video.mjs.
  *   POST /ffmpeg/<job>  the host's ffmpeg for everything else the tools do with sound and video (decode, loudness,
@@ -35,12 +38,15 @@
  *                   conservative sandbox: no network, no program but Blender, writes only the project's assets3d/ and
  *                   screenshots/blender/; the GPU (Metal) when blender-measure.mjs measured what it needs on this Mac
  *                   (blender-grants.json) — blender.mjs. config.json "blender" names the binary.
- * Everything answers only requests whose Host names a loopback address (localhost / 127.0.0.1 / [::1]) — Playwright's
- * own rule against DNS rebinding: a web page can't make a browser send such a Host for another site, a tool can.
- *
+ * Who may ask: a request whose Host names a loopback address (localhost / 127.0.0.1 / [::1] — Playwright's own rule
+ * against DNS rebinding: a web page can't make a browser send such a Host for another site, a tool can), with no
+ * Origin header (browsers add one; the tools don't), and — for everything but /config — this start's token in
+ * X-Host-Token (the token file's content: only what can read a shared folder has it). A web page open on this Mac
+ * can neither read the token nor send that header.
  * Start-up order, so that a second copy started by mistake changes nothing: the port is taken first (if it is in use,
- * the server stops before touching anything), then Chrome starts, then the token files are written (each to a temporary
- * name, then renamed: a reader sees the old file or the new one, never half of one).
+ * the server stops before touching anything), then the token files are written (each to a temporary name, then
+ * renamed: a reader sees the old file or the new one, never half of one), then Chrome starts inside its sandbox and is
+ * checked, then Blender's sandbox is checked. Until all that is done every request gets 503.
  *
  * The terminal it runs in logs each job (▶ when its request is read, … at every percent of a chunk's encoding, then ✓ /
  * ✖ with the reason / ■ when the tool went away, and the time), each browser connection (opened, closed) and each refused request — with the tool that asked
@@ -61,6 +67,7 @@ import { chromium } from 'playwright-core';
 import { findFfmpeg, videoJobs } from './video.mjs';
 import { findBlender, blenderJobs, loadGrants, KERNEL_CACHE } from './blender.mjs';
 import { mediaJobs } from './media.mjs';
+import { findChrome, tempFolders, chromeLauncher, probeFile, checkBrowser, browserDenials } from './browser-sandbox.mjs';
 import { spawnSync } from 'node:child_process';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -82,6 +89,9 @@ const realShared = shared.map((d) => fs.realpathSync(d));
 const inShared = (p) => { const r = fs.realpathSync(p); return realShared.some((d) => r === d || r.startsWith(d + path.sep)); };
 if (inShared(here)) die(`this copy is inside a shared folder (${here}) — a container could change it. Install the host server outside: node install.mjs (in the skill's scripts/host), then start the installed copy`);
 for (const k of ['ffmpeg', 'blender']) if (cfg[k] && fs.existsSync(cfg[k]) && inShared(cfg[k])) die(`config.json "${k}": ${cfg[k]} is inside a shared folder — a container could replace it`);
+// Chrome, and the folders its sandbox lets it write (browser-sandbox.mjs)
+let chrome, temps;
+try { chrome = findChrome(cfg.chrome, inShared); temps = tempFolders(realShared); } catch (e) { die(e.message); }
 const port = Number(cfg.port || 47801);
 if (!Number.isInteger(port) || port < 1 || port > 65535) die(`${cfgFile}: "port" must be an integer 1–65535`);
 const version = createRequire(import.meta.url)('playwright-core/package.json').version;
@@ -245,11 +255,36 @@ async function results(req, res) {
   answer(200, { logged: n });
 }
 
-let innerPort = null;          // the Playwright server inside, once Chrome is up
-let tokens = [];               // [{ host, token }], once written
+let innerPort = null;          // the Playwright server inside, once Chrome is up and its sandbox checked
+let ready = false;             // everything checked: requests are taken
+let tokens = [];               // [{ host, token, hash }], once written
+// ---------- who may ask: this machine's own name, no web page, and this start's token ----------
+// The token is the content of the token file this start wrote into each shared folder (a random id): only what can
+// read a shared folder can send it — the container's tools. /config gives its SHA-256 only, for the pairing. Every
+// other request (the browser, the jobs, the results) carries it in X-Host-Token. A web page open on this Mac can
+// neither read it nor send such a header (a browser's WebSocket can't, and a fetch with it needs a CORS approval this
+// server never gives); a request with an Origin header — what browsers add — is refused outright.
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
+const authorized = (req) => {
+  const t = req.headers['x-host-token'];
+  if (typeof t !== 'string' || !t) return false;
+  const h = sha(t);
+  return tokens.some((k) => crypto.timingSafeEqual(h, k.hash));
+};
+const fromPage = (req) => req.headers.origin !== undefined;
+const NO_TOKEN = 'no valid X-Host-Token — the tools send the content of the .host-server-token file this start wrote into the shared folder (update the skill in the container, then node <skill>/scripts/setup_browser.mjs --remote …)';
 const front = http.createServer(async (req, res) => {
   if (!allowed(req)) { say('refused', `✖ ${clean(req.method, 10)} ${clean(req.url, 120)} — Host "${clean(req.headers.host || '', 80)}" is not this machine's own name`); res.writeHead(403).end(); return; }
+  if (fromPage(req)) { say('refused', `✖ ${clean(req.method, 10)} ${clean(req.url, 120)} — from a web page (Origin ${clean(req.headers.origin, 80)})`); res.writeHead(403).end(); return; }
   const { pathname } = new URL(req.url, 'http://localhost');
+  if (!(req.method === 'GET' && pathname === '/config')) {
+    if (!ready) { res.writeHead(503).end(); return; }
+    if (!authorized(req)) {
+      say('refused', `✖ ${clean(req.method, 10)} ${clean(pathname, 120)} — no valid token${toolOf(req)}`);
+      res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: NO_TOKEN }));
+      return;
+    }
+  }
   const kind = pathname.startsWith('/ffmpeg/') ? 'ffmpeg' : pathname.startsWith('/video/') ? 'video' : pathname.startsWith('/blender/') ? 'blender' : null;
   if (kind) {
     const id = logJob(req, res, kind, pathname);
@@ -262,9 +297,11 @@ const front = http.createServer(async (req, res) => {
   }
   if (pathname === '/result') { try { await results(req, res); } catch { if (!res.headersSent) res.writeHead(500); res.end(); } return; }
   if (req.method === 'GET' && pathname === '/config') {
-    if (innerPort === null) { res.writeHead(503).end(); return; }
+    if (!ready) { res.writeHead(503).end(); return; }
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ playwright: version, ws: '/pw', shared: tokens, ffmpeg: !!ffmpeg,
+    res.end(JSON.stringify({ playwright: version, ws: '/pw', auth: 'x-host-token',
+      shared: tokens.map(({ host, hash }) => ({ host, tokenHash: hash.toString('hex') })), ffmpeg: !!ffmpeg,
+      browserSandbox: { checked: true, chromeOwn: ownSandbox },
       blender: blend.enabled() ? blender.version : null, blenderWhy: blend.enabled() ? null : blenderCheck.why,
       blenderDevice: blend.enabled() ? blend.device() : null,
       media: !!ffmpeg, ffprobe: !!ffprobe, encoders }));
@@ -277,11 +314,12 @@ const front = http.createServer(async (req, res) => {
 // long as its work does (Node's default would cut a request after 5 minutes). A client that goes away stops its job.
 front.requestTimeout = 0;
 front.on('upgrade', async (req, socket, head) => {
-  if (!allowed(req) || new URL(req.url, 'http://localhost').pathname !== '/pw' || innerPort === null) {
-    if (!allowed(req)) say('refused', `✖ browser connection — Host "${clean(req.headers.host || '', 80)}" is not this machine's own name`);
-    socket.end(`HTTP/1.1 ${innerPort === null ? '503 Service Unavailable' : '403 Forbidden'}\r\n\r\n`);
-    return;
-  }
+  const refuse = (status, why) => { if (why) say('refused', `✖ browser connection — ${why}${toolOf(req)}`); socket.end(`HTTP/1.1 ${status}\r\nconnection: close\r\n\r\n`); };
+  if (!allowed(req)) return refuse('403 Forbidden', `Host "${clean(req.headers.host || '', 80)}" is not this machine's own name`);
+  if (fromPage(req)) return refuse('403 Forbidden', `from a web page (Origin ${clean(req.headers.origin, 80)})`);
+  if (new URL(req.url, 'http://localhost').pathname !== '/pw') return refuse('404 Not Found');
+  if (!ready || innerPort === null) return refuse('503 Service Unavailable');
+  if (!authorized(req)) return refuse('401 Unauthorized', 'no valid token');
   const id = ++seq, tool = toolOf(req);
   // one browser session at a time, in arrival order (the queues above); the tool's connect waits until then
   const release = await lanes.browser.enter((ahead) => say('browser', `⋯ #${id} waiting its turn (${ahead} ahead)${tool}`));
@@ -298,6 +336,7 @@ front.on('upgrade', async (req, socket, head) => {
     const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       const k = req.rawHeaders[i];
+      if (k.toLowerCase() === 'x-host-token') continue;           // the secret stays here
       lines.push(`${k}: ${k.toLowerCase() === 'host' ? 'localhost:' + innerPort : req.rawHeaders[i + 1]}`);
     }
     up.write(lines.join('\r\n') + '\r\n\r\n');
@@ -316,40 +355,16 @@ await new Promise((ok) => {
   front.listen(port, '127.0.0.1', ok);
 });
 
-// 2. Chrome, behind the Playwright server inside
-let inner;
-try {
-  inner = await chromium.launchServer({
-    channel: 'chrome',               // the host's Google Chrome
-    headless: !show,
-    host: '127.0.0.1',
-    port: 0,                         // a free port; only the front talks to it
-    wsPath: '/pw',
-    args: [
-      '--use-angle=metal', '--enable-gpu-rasterization', '--ignore-gpu-blocklist', '--enable-zero-copy',
-      // drawing never slows down: not when the window is covered, minimised or in the background
-      '--disable-gpu-vsync', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
-      '--disable-backgrounding-occluded-windows', '--autoplay-policy=no-user-gesture-required',
-    ],
-  });
-} catch (e) {
-  front.close();
-  die(`Chrome did not start: ${String(e.message || e).split('\n')[0]}`);
-}
-
-// 3. Blender: only if a probe run shows the sandbox holding (sandbox-exec is deprecated by Apple — if it is gone or no
-//    longer holds, Blender jobs stay off and the container runs Blender itself; nothing ever runs unsandboxed)
-if (blender) {
-  console.log('checking the Blender sandbox …');
-  blenderCheck = await blend.check();
-} else blenderCheck = { ok: false, why: blenderProblem || 'no Blender configured (config.json "blender")' };
-
-// 4. the token files (atomic: a temporary name, then rename), and their removal when the server stops
+// 2. the token files (atomic: a temporary name, then rename), and everything undone when the server stops — the token
+//    files (only if they still hold this start's token), the browser, its launcher folder, the check's secret
 const writeAtomic = (file, text) => {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text, { mode: 0o644 });
   fs.renameSync(tmp, file);
 };
+let inner = null, launcher = null, ownSandbox = null, browserGl = '';
+const servers = new Set();            // every Chrome started (the check may start two)
+const cleanups = new Set();
 let closing = false;
 const stop = async (code = 0) => {
   if (closing) return;
@@ -359,7 +374,8 @@ const stop = async (code = 0) => {
     try { if (fs.readFileSync(f, 'utf8').trim() === token) fs.unlinkSync(f); } catch { /* already gone or another's */ }
   }
   front.close();
-  await inner.close().catch(() => {});
+  for (const s of servers) await s.close().catch(() => {});
+  for (const c of cleanups) { try { c(); } catch { /* gone */ } }
   process.exit(code);
 };
 process.on('SIGINT', () => stop(0));
@@ -368,16 +384,84 @@ try {
   tokens = shared.map((dir) => {
     const token = crypto.randomUUID();
     writeAtomic(path.join(dir, TOKEN_FILE), token + '\n');
-    return { host: dir, token };
+    return { host: dir, token, hash: sha(token) };
   });
 } catch (e) {
   console.error(`✖ could not write the token file: ${e.message}`);
   await stop(1);
 }
-innerPort = Number(new URL(inner.wsEndpoint()).port);
 
-console.log(`host server: ws://127.0.0.1:${port}/pw · playwright-core ${version}${show ? ' · window shown' : ''}`);
+// 3. Chrome inside its sandbox (browser-sandbox.mjs), behind the Playwright server inside — and the proof that the
+//    sandbox holds, before any tool can connect. Chrome's own sandbox (against a broken page) is asked for first:
+//    Playwright turns it off unless told. If Chrome can't run it inside this sandbox on this Mac (macOS may refuse a
+//    sandbox inside a sandbox), or draws only in software with it, Chrome runs with it off — as it did before this
+//    sandbox existed — and the line below says so. A file under the home folder read through the browser stops the
+//    server in either case.
+try {
+  launcher = chromeLauncher({ chrome, realShared, temps });
+  cleanups.add(launcher.cleanup);
+} catch (e) { console.error(`✖ ${e.message}`); await stop(1); }
+const ARGS = [
+  '--use-angle=metal', '--enable-gpu-rasterization', '--ignore-gpu-blocklist', '--enable-zero-copy',
+  // drawing never slows down: not when the window is covered, minimised or in the background
+  '--disable-gpu-vsync', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+  '--disable-backgrounding-occluded-windows', '--autoplay-policy=no-user-gesture-required',
+];
+const soft = (gl) => /swiftshader/i.test(gl || '');
+const firstLines = (e) => String(e.message || e).split('\n').map((l) => l.trim()).filter((l) => l && !/^=+$/.test(l)).slice(0, 6).join(' | ');
+// two files read first and only reported (when the check fails they say whether the browser reads files at all inside
+// the sandbox): a system file outside the home folder, and a file of known text in the launcher's temporary folder
+const controlFile = path.join(launcher.dir, 'control.txt'), controlText = crypto.randomUUID();
+fs.writeFileSync(controlFile, `${controlText}\n`, { mode: 0o600 });
+const controls = [{ label: 'a system file outside the home folder', file: '/etc/hosts' },
+  { label: 'a file in the temporary folder', file: controlFile, expect: controlText }];
+console.log('checking the browser\'s sandbox …');
+const tried = [];
+let spare = null;
+const started = new Date();
+for (const own of [true, false]) {
+  const mode = `Chrome's own sandbox ${own ? 'on' : 'off'}`;
+  let server;
+  try {
+    server = await chromium.launchServer({ executablePath: launcher.executablePath, chromiumSandbox: own, headless: !show,
+      host: '127.0.0.1', port: 0, wsPath: '/pw', args: ARGS });   // port 0: a free port; only the front talks to it
+    servers.add(server);
+  } catch (e) { tried.push(`${mode}: Chrome did not start (${firstLines(e)})`); continue; }
+  let r;
+  const probe = probeFile(launcher.dir);
+  cleanups.add(probe.cleanup);
+  try { r = await checkBrowser({ chromium, wsEndpoint: server.wsEndpoint(), probe, tokens, controls }); } finally { probe.cleanup(); cleanups.delete(probe.cleanup); }
+  if (r.leak) { console.error(`✖ ${r.why} (${mode}) — the browser stays off, and so does this server\n${(r.trace || []).map((t) => `      ${t}`).join('\n')}`); await stop(1); }
+  if (r.ok && !soft(r.gl)) { inner = server; ownSandbox = own; browserGl = r.gl; break; }
+  if (r.ok && !spare) { spare = { server, own, gl: r.gl }; tried.push(`${mode}: draws in software only (${r.gl})`); continue; }
+  tried.push(`${mode}: ${r.ok ? `draws in software only (${r.gl})` : r.why}${r.ok ? '' : (r.trace || []).map((t) => `\n      ${t}`).join('')}`);
+  servers.delete(server);
+  await server.close().catch(() => {});
+}
+if (!inner && spare) { inner = spare.server; ownSandbox = spare.own; browserGl = spare.gl; }
+for (const s of [...servers]) if (s !== inner) { servers.delete(s); await s.close().catch(() => {}); }
+if (!inner) {
+  console.error(`✖ the browser did not pass its sandbox check:\n${tried.map((t) => `    ${t}`).join('\n')}`);
+  console.error(`  the sandbox opened: reading ${realShared.join(', ')} · writing ${temps.join(', ')} · programs in ${chrome.app}`);
+  const denied = await browserDenials(chrome.name, new Date(started.getTime() - 1000), new Date(Date.now() + 1000));
+  console.error(denied.length ? `  the sandbox refused (system log):\n${denied.slice(0, 20).map((d) => `    ${d}`).join('\n')}` : '  the system log shows no refusal by the sandbox');
+  await stop(1);
+}
+
+// 4. Blender: only if a probe run shows the sandbox holding (sandbox-exec is deprecated by Apple — if it is gone or no
+//    longer holds, Blender jobs stay off and the container runs Blender itself; nothing ever runs unsandboxed)
+if (blender) {
+  console.log('checking the Blender sandbox …');
+  blenderCheck = await blend.check();
+} else blenderCheck = { ok: false, why: blenderProblem || 'no Blender configured (config.json "blender")' };
+
+innerPort = Number(new URL(inner.wsEndpoint()).port);
+ready = true;
+
+console.log(`host server: ws://127.0.0.1:${port}/pw · playwright-core ${version}${show ? ' · window shown' : ''} · every request needs this start's token`);
 for (const d of shared) console.log(`  shared: ${d}`);
+console.log(`  browser: ${chrome.app} · sandbox checked and holding (closed: the home folder and other disks but the shared folders, writing but the temporary folders, other programs, the network) · Chrome's own sandbox ${ownSandbox ? 'on' : 'off'} · WebGL ${browserGl}`);
+for (const t of tried) console.log(`  browser: ${t}`);
 console.log(`  ffmpeg: ${ffmpeg ? `${ffmpeg} · encoders: ${encoders.join(', ') || 'none of the ones the tools use'}${ffprobe ? '' : ' · no ffprobe'}` : 'none — install it: brew install ffmpeg (the tools in a container need it)'}`);
 console.log(`  blender: ${blenderCheck.ok ? `${blender.version} · sandbox checked and holding · ${blend.device() === 'METAL' ? `GPU (Metal: ${(blenderCheck.metal || []).join(', ')})` : 'CPU'} · ${grants.rules.length} measured grant(s) (no network, no other program, writes only assets3d/, screenshots/blender/ and the GPU caches: ${KERNEL_CACHE}, Blender's Metal cache — don't open Blender by hand, BLENDER.md)` : `off — ${blenderCheck.why}`}`);
 if (!blenderCheck.ok && grants.problem) console.log(`  blender: ${grants.problem}`);
