@@ -116,13 +116,15 @@ let seq = 0;
 const clock = () => new Date().toTimeString().slice(0, 8);
 const clean = (s, n) => String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?').slice(0, n);
 const say = (kind, msg) => console.log(`${clock()}  ${kind.padEnd(7)} ${msg}`);
+const mb = (n) => (n < 1e6 ? `${(n / 1e3).toFixed(0)} kB` : `${(n / 1e6).toFixed(1)} MB`);
 const took = (ms) => (ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`);
-/** the tool that asked (render.py, snapshot.mjs … and the folder it works on): its X-Motion-Tool header */
+/** the tool that asked, as it describes itself in its X-Motion-Tool header: its name, the project's folder and its
+ *  options (render.py, snapshot.mjs, … — scripts/lib/browser.mjs TOOL_HEADER, render.py _describe_run) */
 const toolOf = (req) => {
   let t = req.headers['x-motion-tool'];
   if (!t) return '';
   try { t = decodeURIComponent(t); } catch { /* as sent */ }
-  return `  [${clean(t, 80)}]`;
+  return `  [${clean(t, 160)}]`;
 };
 /** the files a job names: every "file" in its request, wherever it sits */
 const filesOf = (o, out = []) => {
@@ -185,8 +187,12 @@ front.on('upgrade', (req, socket, head) => {
     return;
   }
   const id = ++seq, t0 = Date.now(), tool = toolOf(req);
+  // sent: the tool's commands to the browser · received: what the browser sent back (mostly the pictures it drew). (The
+  // words stay clear of the browser's own name: a line naming it before a tool's options reads to the look guard as
+  // a screenshot command when it is handled in a shell.)
+  let sent = 0, got = 0;
   say('browser', `▶ #${id} connected${tool}`);
-  socket.once('close', () => say('browser', `■ #${id} closed · ${took(Date.now() - t0)}${tool}`));
+  socket.once('close', () => say('browser', `■ #${id} closed · ${took(Date.now() - t0)} · sent ${mb(sent)}, received ${mb(got)}${tool}`));
   const up = net.connect(innerPort, '127.0.0.1', () => {
     const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
@@ -195,6 +201,8 @@ front.on('upgrade', (req, socket, head) => {
     }
     up.write(lines.join('\r\n') + '\r\n\r\n');
     if (head && head.length) up.write(head);
+    socket.on('data', (d) => { sent += d.length; });
+    up.on('data', (d) => { got += d.length; });
     socket.pipe(up).pipe(socket);
   });
   up.on('error', () => socket.destroy());

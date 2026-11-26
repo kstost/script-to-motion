@@ -628,11 +628,28 @@ def _server_msg(raw):
         return None
 
 
+def _describe_run(project):
+    """what this run is, for the host server's log: render.py, the project's folder (or the video file) and the options
+    as given — a path cut to its last part, a long value shortened"""
+    tgt = Path(project).expanduser().resolve() if project else Path(__file__).resolve().parent
+    words, skip = ['render.py', tgt.parent.name if tgt.name == 'index.html' else tgt.name], project
+    for a in sys.argv[1:]:
+        if skip is not None and a == skip:
+            skip = None
+            continue
+        if os.sep in a and os.path.exists(os.path.expanduser(a)):
+            a = Path(a).name
+        words.append(a if len(a) <= 40 else a[:39] + '…')
+    return ' '.join(words)
+
+
 def _tool_header():
-    """the header the host server's log names this run by: render.py and the project's folder (percent-encoded — a
-    header carries ASCII only)"""
+    """the header the host server's log names this run by (_describe_run, percent-encoded — a header carries ASCII only).
+    It travels in the environment (MOTION_TOOL), so the worker processes — started fresh, without this process's
+    globals — send the same"""
     from urllib.parse import quote
-    return {'X-Motion-Tool': quote('render.py' + (' ' + Path(str(ROOT)).name if ROOT else ''), safe=' ./-_')}
+    name = os.environ.get('MOTION_TOOL') or ('render.py' + (' ' + Path(str(ROOT)).name if ROOT else ''))
+    return {'X-Motion-Tool': quote(name, safe=' ./-_,:=')}
 
 
 def host_job(job, params, upload=b'', to=None):
@@ -2417,6 +2434,7 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
     g.add_argument('--no-venv', dest='venv', action='store_false', help='가상환경 없이 지금 파이썬으로 실행 (Playwright가 설치되어 있어야 함)')
     g.add_argument('-h', '--help', action='help', help='이 도움말')
     o = ap.parse_args()
+    os.environ['MOTION_TOOL'] = _describe_run(o.project)   # for the host server's log (_tool_header), workers included
     global QUIET, RUN_AT
     RUN_AT = time.strftime('%Y%m%d-%H%M%S')          # (in the sheets' names)
     QUIET = o.screenshot and not o.progress

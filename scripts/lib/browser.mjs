@@ -109,12 +109,15 @@ export async function hostBrowser(file, chromium) {
 export async function connectHost(cfg, chromium) {
   return chromium.connect(cfg.ws, { headers: { host: 'localhost', ...TOOL_HEADER } });
 }
-/** the header the host server's log names a run by: the tool and the folder it works on (its first argument that is
- *  not an option), percent-encoded — a header carries ASCII only */
+/** the header the host server's log names a run by: the tool and its arguments as given — a path cut to its last part
+ *  (the project's folder name), a long value shortened — percent-encoded, as a header carries ASCII only */
 export const TOOL_HEADER = (() => {
-  const tool = path.basename(process.argv[1] || 'node');
-  const arg = process.argv.slice(2).find((a) => !a.startsWith('-'));
-  return { 'x-motion-tool': encodeURIComponent(arg ? `${tool} ${path.basename(path.resolve(arg))}` : tool) };
+  const words = [path.basename(process.argv[1] || 'node')];
+  for (let a of process.argv.slice(2)) {
+    if ((a.includes(path.sep) || a === '.' || a === '..') && fs.existsSync(a)) a = path.basename(path.resolve(a));
+    words.push(a.length <= 40 ? a : a.slice(0, 39) + '…');
+  }
+  return { 'x-motion-tool': encodeURIComponent(words.join(' ')) };
 })();
 export const GL_PROBE = () => {
   const g = document.createElement('canvas').getContext('webgl2');

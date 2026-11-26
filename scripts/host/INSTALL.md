@@ -132,13 +132,15 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
   ```
 - **로그**: 요청이 올 때마다 서버 터미널에 줄이 찍힙니다. 작업이 시작할 때 `▶`, 끝날 때 `✓`(성공), `✖`(거부·실패와
   이유), `■`(도구가 먼저 끊음)이고, 끝 줄에는 걸린 시간이 붙습니다. 같은 `#번호`가 한 작업의 시작과 끝입니다. 맨 뒤
-  `[…]`는 요청한 도구와 프로젝트입니다.
+  `[…]`는 요청한 도구가 스스로 밝힌 내용입니다: 도구 이름, 프로젝트 폴더 이름, 실행할 때 준 옵션(경로는 마지막 이름만, 긴 값은
+  줄여서). 브라우저 연결이 닫힐 때는 도구가 브라우저에 보낸 양(sent)과 브라우저가 돌려준 양(received, 대부분 찍은 그림)이
+  함께 나옵니다.
   ```
-  17:42:05  browser ▶ #3 connected  [render.py ai-lang-rank]
-  17:42:07  ffmpeg  ▶ #4 decode-audio langkind/ai-lang-rank/audio/narration.wav  [render.py ai-lang-rank]
-  17:42:08  ffmpeg  ✓ #4 decode-audio langkind/ai-lang-rank/audio/narration.wav — ok · 1.2 s  [render.py ai-lang-rank]
-  17:43:30  browser ■ #3 closed · 1:25  [render.py ai-lang-rank]
-  17:44:02  blender ✓ #5 langkind/ai-lang-rank/assets3d/lamp.py — ok · GPU · 5.2 s  [blender_mcp.mjs run]
+  17:42:05  browser ▶ #3 connected  [render.py ai-lang-rank --screenshot --at 98.1,101.5,166.7 --out after-fix]
+  17:42:12  browser ■ #3 closed · 7.6 s · sent 310 kB, received 24.5 MB  [render.py ai-lang-rank --screenshot --at 98.1,101.5,166.7 --out after-fix]
+  17:44:07  ffmpeg  ▶ #4 decode-audio langkind/ai-lang-rank/audio/narration.wav  [render.py ai-lang-rank --fast --jobs 5]
+  17:44:08  ffmpeg  ✓ #4 decode-audio langkind/ai-lang-rank/audio/narration.wav — ok · 1.2 s  [render.py ai-lang-rank --fast --jobs 5]
+  17:45:02  blender ✓ #5 langkind/ai-lang-rank/assets3d/lamp.py — ok · GPU · 5.2 s  [blender_mcp.mjs run lamp.py]
   ```
   - 찍히는 것: 시각, 종류(browser, ffmpeg, video, blender), 작업 이름, 공유 폴더 기준 파일 경로, 결과, 시간. 스크립트나
     파일 내용은 찍지 않습니다. 도구가 보낸 값에 든 제어 문자는 `?`로 바꿔 찍습니다.
