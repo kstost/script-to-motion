@@ -63,6 +63,8 @@ Nothing is written outside the user's cache unless `--system` is used.
   A container has no GPU — its browser would draw WebGL on the CPU, several times slower (a 30-minute 3D video: ~4 s
   per seek there, 0.03–0.2 s on an M3 Pro) — and its ffmpeg has no hardware encoder. Node-only work stays in the
   container. Outside a container everything runs on the machine itself and the remote setup is ignored.
+  The user's guide, in Korean, step by step (install, start, update, troubleshooting): `scripts/host/INSTALL.md`; what to
+  keep in mind day to day: `scripts/host/REMEMBER.md`.
   1. **Install it on the host, outside every shared folder** (the user, on the host):
      ```bash
      cd <skill>/scripts/host && node install.mjs        # → ~/Library/Application Support/script-to-motion/host (--dir to choose)

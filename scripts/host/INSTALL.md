@@ -1,0 +1,178 @@
+# 호스트 서버 설치와 구동 (Mac + Docker 컨테이너)
+
+이 스킬을 Docker 컨테이너 안에서 쓸 때, 브라우저(영상 화면 그리기), ffmpeg(소리와 영상 처리), Blender(3D 에셋)는 컨테이너가
+아니라 바깥의 Mac에서 돕니다. 그 일을 맡는 프로그램이 **호스트 서버**입니다. 컨테이너에는 GPU가 없어서 직접 하면 몇 배
+느리고, Mac에서는 GPU(Metal)와 하드웨어 인코더(VideoToolbox)를 씁니다.
+
+- 평소에 지켜야 할 것만 짧게: `REMEMBER.md`
+- Blender 설치와 측정 자세히: `BLENDER.md`
+- 기술 설명(영문): 스킬의 `references/browser-setup.md` §4, `references/blender-mcp.md` §10b
+
+## 1. 무엇이 어디서 도는지
+
+| 어디 | 무엇 |
+|---|---|
+| Mac | 호스트 서버(`host-server.mjs`). Google Chrome, ffmpeg, Blender를 대신 실행합니다 |
+| 컨테이너 | 스킬의 도구들(`snapshot.mjs`, `render.py`, `tts.mjs`, `blender_mcp.mjs` 등). 브라우저, ffmpeg, Blender가 필요하면 호스트 서버에 요청합니다 |
+| 공유 폴더 | Mac의 `/Users/kst/VMIMGS/vmware_ubuntu_shared`가 컨테이너의 `/shared`입니다. 영상 프로젝트와 스킬이 여기 있습니다 |
+
+- 컨테이너는 `host.docker.internal:47801`로 호스트 서버에 접속합니다.
+- 호스트 서버는 Mac 자신(loopback)에서만 접속을 받습니다. 다른 컴퓨터에서는 접속할 수 없습니다.
+- 호스트 서버가 꺼져 있으면 컨테이너의 도구들은 컨테이너에서 대신 실행하지 않습니다. 멈추고 켜는 방법을 알려 줍니다.
+
+## 2. 준비물 (Mac)
+
+| 준비물 | 설치 | 비고 |
+|---|---|---|
+| Node.js | nodejs.org 또는 `brew install node` | 호스트 서버와 설치 스크립트를 실행합니다 |
+| Google Chrome | google.com/chrome | 서버가 이 Chrome으로 영상 화면을 그립니다(Metal GPU) |
+| ffmpeg | `brew install ffmpeg` | 소리·영상 처리. VideoToolbox 인코더가 함께 들어 있습니다 |
+| Docker Desktop | docker.com | 공유 폴더를 컨테이너에 연결해 둡니다(File sharing) |
+| Blender 5.1.2 (선택) | `BLENDER.md` | 3D 에셋을 Mac의 GPU로 만들 때만. Apple 실리콘 Mac만 됩니다 |
+
+## 3. 설치 (처음 한 번)
+
+### 3-1. Mac: 호스트 서버 설치
+
+```bash
+cd /Users/kst/VMIMGS/vmware_ubuntu_shared/script-to-motion/scripts/host
+node install.mjs
+```
+
+- 서버 파일을 공유 폴더 **밖**인 `~/Library/Application Support/script-to-motion/host`에 복사합니다.
+  - 이유: 컨테이너는 공유 폴더에 쓸 수 있습니다. 서버 코드가 공유 폴더에 있으면 컨테이너가 바꿔 놓은 코드를 Mac이 사용자
+    권한으로 실행하게 됩니다. 그래서 서버는 공유 폴더 안의 사본으로는 켜지지 않습니다.
+- 복사한 파일마다 sha256과 바뀐 여부를 보여 줍니다(`+` 새 파일, `~` 바뀜, `=` 그대로).
+- 서버가 쓰는 `playwright-core`를 그 폴더에 설치합니다(`npm ci`).
+- 처음 설치할 때는 `config.json`을 만들고 내용을 보여 줍니다. 다음 단계에서 확인합니다.
+- 다른 위치에 설치하려면 `--dir <폴더>`를 붙입니다. 이 폴더도 공유 폴더 밖이어야 합니다.
+
+### 3-2. Mac: config.json 확인
+
+위치: `~/Library/Application Support/script-to-motion/host/config.json`. 스킬 폴더 안의 `scripts/host/config.json`이 아니라
+설치된 쪽 파일입니다.
+
+```json
+{
+  "shared": ["/Users/kst/VMIMGS/vmware_ubuntu_shared"],
+  "port": 47801,
+  "ffmpeg": "/opt/homebrew/bin/ffmpeg",
+  "blender": "/Applications/Blender.app/Contents/MacOS/Blender"
+}
+```
+
+| 항목 | 뜻 |
+|---|---|
+| `shared` | Docker가 컨테이너에 연결한 Mac 폴더들 |
+| `port` | 서버 포트. 컨테이너 쪽 명령의 포트와 같아야 합니다 |
+| `ffmpeg` | (선택) ffmpeg 경로. 없으면 PATH에서 찾습니다. 로그인 항목 등 PATH가 다른 방식으로 켤 때는 적어 두는 게 안전합니다 |
+| `blender` | (선택) Blender 실행 파일 경로. 없으면 Blender 작업은 꺼집니다 |
+
+ffmpeg와 Blender는 공유 폴더 밖에 있어야 합니다. 공유 폴더 안이면 서버가 켜지지 않습니다.
+
+### 3-3. Mac: (선택) Blender
+
+3D 에셋을 Mac의 GPU로 만들려면 `BLENDER.md`의 1~7단계를 따릅니다. 설치, 한 번 직접 열기, 샌드박스 측정(약 26분)을 합니다.
+Blender가 없어도 나머지는 모두 동작합니다.
+
+### 3-4. Mac: 서버 켜기
+
+```bash
+node "$HOME/Library/Application Support/script-to-motion/host/host-server.mjs"
+```
+
+정상이면 이렇게 나옵니다.
+
+```
+host server: ws://127.0.0.1:47801/pw · playwright-core 1.64.1
+  shared: /Users/kst/VMIMGS/vmware_ubuntu_shared
+  ffmpeg: /opt/homebrew/Cellar/ffmpeg/9.0.2/bin/ffmpeg · encoders: h264_videotoolbox, hevc_videotoolbox, …
+  blender: 5.1.2 · sandbox checked and holding · GPU (Metal: Apple M3 Pro …) · 6 measured grant(s) …
+in the container, once: node <skill>/scripts/setup_browser.mjs --remote ws://host.docker.internal:47801/pw
+```
+
+- `checking the Blender sandbox …`가 먼저 나오고 몇 초 걸립니다. Blender가 샌드박스 안에서 제대로 막히는지 시험합니다.
+- 서버를 켜면 공유 폴더마다 `.host-server-token` 파일을 씁니다. 컨테이너가 이 파일로 같은 폴더를 찾습니다. 서버를 끄면
+  지웁니다.
+
+### 3-5. 컨테이너: 연결 (한 번)
+
+컨테이너 안에서:
+
+```bash
+node <스킬>/scripts/setup_browser.mjs                                           # 필요한 npm 패키지 설치
+node <스킬>/scripts/setup_browser.mjs --remote ws://host.docker.internal:47801/pw   # 호스트 서버 연결
+```
+
+- `<스킬>`: 컨테이너 안의 스킬 폴더(`/shared/script-to-motion`, 또는 설치된 `~/.claude/skills/script-to-motion`).
+- 서버가 알려 준 공유 폴더와 컨테이너 폴더를 토큰 파일로 짝지어 기록합니다(`/shared` = Mac의
+  `/Users/kst/VMIMGS/vmware_ubuntu_shared`).
+- Mac의 Chrome이 GPU로 그리는지(`ANGLE Metal Renderer`)도 확인합니다.
+- 기록 위치: `~/.cache/motion-video-deps/remote-browser.json`. 지우려면 `--remote off`.
+- `render.py`는 처음 실행할 때 자기 Python 환경을 스스로 만듭니다. 따로 설치할 것은 없습니다.
+
+### 3-6. 확인
+
+컨테이너에서:
+
+```bash
+curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
+```
+
+`"playwright": "1.64.1"`, `"ffmpeg": true`, `"blender": "5.1.2"`, `"blenderDevice": "METAL"`가 보이면 모두 켜진 것입니다.
+`Host: localhost`를 빼면 서버가 답하지 않습니다(웹 페이지가 서버를 부르지 못하게 하는 장치입니다).
+
+## 4. 구동 (평소)
+
+- **켜기**: Mac 터미널에서 3-4의 명령을 실행하고 그 창을 열어 둡니다. 컨테이너에서 영상 작업을 하는 동안 켜져 있어야 합니다.
+- **끄기**: 그 터미널에서 Ctrl+C. 토큰 파일을 지우고 Chrome을 닫습니다.
+- **창 보기**: `--show`를 붙이면 Chrome 창이 보입니다. 도구가 하는 일을 눈으로 볼 때만 씁니다.
+  ```bash
+  node "$HOME/Library/Application Support/script-to-motion/host/host-server.mjs" --show
+  ```
+- **두 번 켜면**: 두 번째는 `port 47801 is in use — is the host server already running?`을 내고 아무것도 건드리지 않고
+  끝납니다.
+- **동시에 여러 작업**: 브라우저 작업은 연결마다 따로 돌고, ffmpeg 작업은 Mac의 CPU 코어 수만큼 동시에 돌고 나머지는
+  기다립니다. Blender는 한 번에 하나씩 돕니다.
+- **꺼져 있을 때 컨테이너 도구**: 멈추고 `start it on the host: node install.mjs …`처럼 켜는 방법을 알려 줍니다(Node 도구는
+  종료 코드 5).
+
+## 5. 업데이트
+
+| 언제 | 할 일 |
+|---|---|
+| 스킬의 `scripts/host` 파일이 바뀌었을 때 | `cd <스킬>/scripts/host && node install.mjs` → 출력에서 바뀐 파일(`~`, `+`) 확인 → 서버를 Ctrl+C로 끄고 다시 켜기 |
+| 컨테이너 도구가 서버를 갱신하라고 할 때(`이전 버전의 서버입니다`, `update the server`)나 Playwright 버전이 다르다고 할 때 | 위와 같음 |
+| macOS를 업데이트했을 때 | Blender 측정(`BLENDER.md` 「측정」) → 서버 다시 켜기 |
+| Blender를 새로 설치하거나 버전을 바꿨을 때 | `BLENDER.md` 「업데이트할 때」 → 측정 → 서버 다시 켜기 |
+| ffmpeg를 업그레이드했을 때 | 서버 다시 켜기 |
+| 컨테이너를 새로 만들었을 때 | 3-5를 다시 |
+
+설치본은 `install.mjs`를 실행할 때만 바뀝니다. 스킬을 고쳐도 `install.mjs`를 돌리기 전에는 서버가 예전 코드로 돕니다.
+
+## 6. 문제가 생기면
+
+| 증상 | 원인과 할 일 |
+|---|---|
+| 컨테이너 도구가 `start it on the host …`라며 멈춤 | 서버가 꺼져 있습니다. 3-4로 켜기. 켜져 있다면 3-5 연결을 다시 |
+| `this copy is inside a shared folder` | 공유 폴더 안의 사본으로 켰습니다. 설치본(3-4의 경로)으로 켜기 |
+| `no …/config.json` | 설치를 안 했습니다. 3-1 |
+| `"shared" lists no folder` / `… is not a folder` | `config.json`의 `shared` 경로 확인 |
+| `port 47801 is in use` | 이미 켜져 있습니다. 다시 켜려면 켜져 있는 쪽을 Ctrl+C로 먼저 끄기 |
+| `Chrome did not start` | Google Chrome 설치 확인 |
+| `ffmpeg: none — install it` | `brew install ffmpeg`, 또는 `config.json`에 `"ffmpeg"` 경로 |
+| `config.json "ffmpeg"/"blender": … is inside a shared folder` | 그 프로그램을 공유 폴더 밖으로 옮기기 |
+| `blender: off — …` | 뒤에 나오는 이유를 보고 `BLENDER.md` 「켜졌는지 확인」의 표 |
+| `blender: … measure again` | macOS나 Blender가 바뀌었습니다. Blender 측정 → 서버 다시 켜기 |
+
+## 7. 파일 위치
+
+| 무엇 | 위치 (Mac) |
+|---|---|
+| 스킬 원본의 서버 코드 | `/Users/kst/VMIMGS/vmware_ubuntu_shared/script-to-motion/scripts/host` |
+| 설치본(실제로 켜는 것) | `~/Library/Application Support/script-to-motion/host` |
+| 설정 | 설치본의 `config.json` |
+| Blender 측정 결과 | 설치본의 `blender-grants.json` |
+| Cycles 커널 캐시 (지워도 됨) | `~/Library/Caches/script-to-motion/blender` |
+| Blender 셰이더 캐시 (지워도 됨) | `$(getconf DARWIN_USER_CACHE_DIR)org.blenderfoundation.blender` |
+| 컨테이너의 연결 기록 | 컨테이너의 `~/.cache/motion-video-deps/remote-browser.json` |

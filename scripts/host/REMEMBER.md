@@ -1,6 +1,6 @@
 # 호스트 서버: 기억해 둘 것 (Mac)
 
-자세한 설명은 `BLENDER.md`와 스킬의 `references/browser-setup.md` §4에 있습니다. 이 문서는 평소에 지켜야 할 것만 모았습니다.
+설치와 구동 방법 전체는 `INSTALL.md`, Blender는 `BLENDER.md`에 있습니다. 이 문서는 평소에 지켜야 할 것만 모았습니다.
 
 ## 절대 하지 말 것
 
