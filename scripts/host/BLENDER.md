@@ -1,7 +1,8 @@
 # 호스트 서버에서 Blender 쓰기 (Mac)
 
-컨테이너 안의 `blender_mcp.mjs run`은 호스트에 Blender가 켜져 있으면 에셋 스크립트(`assets3d/<이름>.py`)를 호스트로
-보냅니다. 호스트 서버가 Mac의 Blender를 샌드박스 안에서 실행합니다. 이 문서는 Mac에 Blender를 설치하고 호스트 서버가
+컨테이너 안의 `blender_mcp.mjs run`은 에셋 스크립트(`assets3d/<이름>.py`)를 언제나 호스트로 보냅니다. 호스트 서버가
+Mac의 Blender를 샌드박스 안에서 실행합니다. 컨테이너에서는 Blender를 실행하지 않습니다. 호스트의 Blender가 꺼져 있으면
+`blender_mcp.mjs`는 이유를 말하고 멈춥니다. 이 문서는 Mac에 Blender를 설치하고 호스트 서버가
 쓰게 하는 방법입니다. 호스트 서버 자체의 설치와 구동은 `INSTALL.md`, 평소에 지켜야 할 것만 짧게 모은 문서는 `REMEMBER.md`입니다.
 
 ## 필요한 것
@@ -9,7 +10,7 @@
 - **Blender 5.1.2**: 스킬이 맞춰 둔 버전입니다(`scripts/setup_blender.mjs`). 다른 버전이면 `blender_mcp.mjs`가 버전이
   다르다고 경고합니다.
 - **Apple 실리콘 Mac**: Blender 5.1의 Mac용 파일은 Apple 실리콘(arm64)용뿐입니다. Intel Mac에서는 호스트 Blender를 쓸 수
-  없고, Blender는 컨테이너에서 돕니다.
+  없어서, 컨테이너에서 Blender 작업을 할 수 없습니다.
 - **Blender MCP는 필요 없습니다.** 호스트 서버는 Blender를 명령줄로 실행합니다(아래 「호스트 서버가 Blender를 실행하는
   방식」). MCP 애드온은 켜 둔 Blender가 소켓으로 들어오는 Python 코드를 그대로 실행하는 통로라서, Mac에 설치하면
   샌드박스 밖에서 코드를 받는 길이 하나 생깁니다. 설치하지 마세요.
@@ -99,13 +100,13 @@
   | `no Blender configured (config.json "blender")` | config.json에 `"blender"`가 없습니다(설치 5단계) |
   | `not measured on this Mac yet` / `… measure again` | 6단계(측정)를 하고 서버를 다시 켜세요 |
   | `Blender did not run in the sandbox …` | 측정을 했는지, 4단계(한 번 직접 열기)를 했는지 확인하고 서버를 다시 켜세요 |
-  | `/usr/bin/sandbox-exec is missing` / `the sandbox did not hold as expected` | 이 macOS에서는 샌드박스를 믿을 수 없습니다. Blender는 컨테이너에서 돕니다(아래) |
+  | `/usr/bin/sandbox-exec is missing` / `the sandbox did not hold as expected` | 이 macOS에서는 샌드박스를 믿을 수 없습니다. Blender 작업은 꺼진 채로 있습니다(아래) |
 
   Blender가 공유 폴더 안에 있으면 `off`로 나오지 않고 서버 자체가 켜지지 않습니다(`config.json "blender": … is inside a
   shared folder`). Applications로 옮기세요.
 
-  꺼져 있어도 다른 기능(브라우저, ffmpeg)은 그대로 됩니다. 컨테이너에서는 `blender_mcp.mjs`가 Blender를 컨테이너 안에서
-  돌립니다.
+  꺼져 있어도 다른 기능(브라우저, ffmpeg)은 그대로 됩니다. 컨테이너의 `blender_mcp.mjs`와 `setup_blender.mjs`는 이
+  이유를 보여 주고 멈춥니다(종료 코드 5). 컨테이너 안에 Blender를 대신 설치하거나 실행하지 않습니다.
 
 컨테이너에서도 확인할 수 있습니다: 호스트 서버의 `/config`에서 `blender`가 버전으로 나오면 켜진 것이고, `null`이면
 `blenderWhy`에 이유가 나옵니다.

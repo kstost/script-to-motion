@@ -49,6 +49,11 @@ you (the agent) ──▶ blender_mcp.mjs ──▶ mcp_client.py ──stdio─
   `BLENDER_PATH` (used by the `*_for_cli` tools). The wrapper sets them, and `mcp_client.py` passes them on to the
   server it starts (the MCP SDK starts a server with a minimal environment; before this was fixed every call went
   to 9876 whatever `--port` said).
+- **In a container (Docker, Podman) none of this runs there**: Blender runs only on the host, through the host server
+  (§10b). `setup_blender.mjs` installs nothing in a container, and `blender_mcp.mjs` sends each `run` to the host —
+  when the host can't take it, every command stops with the reason. Sections 3, 4, 6 and 7 describe Blender on the
+  machine itself, outside a container; in one only `run` and `status` of §5 apply (`call`, `tools`, `start`, `stop`
+  don't — §10b).
 
 ## 3. Preparation — setup_blender.mjs
 
@@ -65,8 +70,8 @@ What it does (idempotent; each step is skipped when already done):
 1. **Blender** — downloads the official `blender-<version>-linux-x64.tar.xz` (default **5.1.2**, the
    version this pipeline was proven with; `--version 5.2.2` for another), checks it against the official
    `.sha256` file, extracts it. `--blender /path/to/blender` uses an installed Blender instead.
-2. **x86_64 runtime (ARM Linux only)** — Blender publishes Linux builds for x86_64 only. On an ARM host
-   that can run x86_64 programs (Docker Desktop's Rosetta on Apple silicon, or QEMU binfmt), the script
+2. **x86_64 runtime (ARM Linux only)** — Blender publishes Linux builds for x86_64 only. On an ARM machine
+   that can run x86_64 programs (Rosetta for Linux in a VM on Apple silicon, or QEMU binfmt), the script
    - verifies emulation by running a tiny x86_64 busybox,
    - fetches the x86_64 glibc + the libraries Blender links (X11, xkbcommon, GL dispatch stubs…) from the
      distro's **amd64** archive, SHA256-checked against its Packages index (fetched over HTTP, Release signature
@@ -89,9 +94,9 @@ Layout under `~/.cache/motion-video-deps/blender/`: `blender-5.1.2-linux-x64/`, 
 
 | platform | what happens |
 |---|---|
-| Docker on Apple silicon (arm64 Linux) | Rosetta runs the x86_64 build through the user-space runtime above. If `--check` says x86_64 can't run: Docker Desktop → Settings → General → *Use Rosetta for x86_64/amd64 emulation on Apple Silicon* (admin/user action), restart |
+| a container (Docker, Podman) | nothing is installed: Blender runs only on the host through the host server (§10b); without it every `blender_mcp.mjs` command stops and says what to do on the host |
 | x86_64 Linux | the official build runs natively; any missing X11/GL libraries are fetched the same way (or `sudo apt-get install libx11-6 libxi6 libxkbcommon0 libsm6 libgl1 …` with admin rights) |
-| other ARM Linux | needs QEMU binfmt (`qemu-user-static`, admin) — otherwise run Blender elsewhere |
+| ARM Linux | needs x86_64 emulation: Rosetta for Linux (a VM on Apple silicon) or QEMU binfmt (`qemu-user-static`, admin) — it runs the x86_64 build through the user-space runtime above; otherwise run Blender elsewhere |
 | macOS | install Blender 5.1+ (`/Applications/Blender.app`, or `brew install --cask blender`); the script finds it and sets up the MCP venv |
 | Windows | install Blender 5.1+; pass `--blender "C:\\…\\blender.exe"`; the wrapper's process management is untested there |
 
@@ -172,8 +177,8 @@ result = {"preview": scene.render.filepath}
   images only in a `screenshots/` folder, and `run` records the stills it wrote there in `generated.json`, so
   `check.mjs` accounts for them. A preview written anywhere else can't be opened, and one written by `call` is not
   recorded. It judges the model before export; how it looks in the video is judged on render.py sheets.
-- **Cost:** under Rosetta (x86_64 Blender on Apple-silicon Docker) a 960×540 Cycles CPU still at 24–32 samples takes
-  about 25 s. Put the views in a list at the top of the script (`PREVIEWS = ["desk", "wide"]`) and set it to `[]`
+- **Cost:** x86_64 Blender under emulation (Rosetta) renders a 960×540 Cycles CPU still at 24–32 samples in about
+  25 s; the Mac host's GPU (§10b) a 960×540 still at 128 samples in 3–5 s. Put the views in a list at the top of the script (`PREVIEWS = ["desk", "wide"]`) and set it to `[]`
   when you only re-export.
 - **The rig stays out of the asset:** cameras, lights, a backdrop or a stand-in city go into the `_Preview`
   collection. Export the asset's own objects (`export_glb(path, objects=[…])`) and remove the rig — its objects, then
@@ -311,7 +316,8 @@ result = {"stats": stats(), "glb": export_glb(OUT), "blend": save_blend(OUT.repl
 
 | symptom | cause / fix |
 |---|---|
-| `--check`: x86_64 NOT available | enable Rosetta in Docker Desktop (or QEMU binfmt), restart the container |
+| `--check`: x86_64 NOT available | ARM Linux without x86_64 emulation: QEMU binfmt (`qemu-user-static`, admin), or Rosetta for Linux in the VM |
+| `… — in a container Blender runs only on the host` | the host server is not set up, not answering, or its Blender is off — the message says which and what to do; tell the user in one line (scripts/host/INSTALL.md, BLENDER.md). Never set up Blender in the container instead |
 | `needs Python 3.10 or newer` | the system `python3` is older (e.g. macOS's 3.9): install a newer one, rerun with `--python python3.12` |
 | `Blender does not start` + `Unable to find the Python binary` / `encodings` | Blender can't see its bundled Python — run it through `bin/blender` (loader inside the Blender folder), not the loader from x64root |
 | `error while loading shared libraries: libX.so` | rerun setup (it resolves missing libs); `--check` shows the state |
@@ -327,8 +333,8 @@ result = {"stats": stats(), "glb": export_glb(OUT), "blend": save_blend(OUT.repl
 
 ## 10b. Blender on the host (Docker on a Mac)
 
-In a container on a Mac, Blender can run on the Mac itself — Apple-silicon native, not through Rosetta — through the
-host server (browser-setup.md §4). Add `"blender": "/Applications/Blender.app/Contents/MacOS/Blender"` to the installed
+In a container Blender runs only on the Mac host — Apple-silicon native, never in the container — through the host
+server (browser-setup.md §4). Add `"blender": "/Applications/Blender.app/Contents/MacOS/Blender"` to the installed
 host server's `config.json` (outside the shared folders, where `install.mjs` put it — never a Blender inside a shared
 folder: the server refuses it; Blender 5.1, the skill's version) and restart it. The user's step-by-step (in Korean):
 `scripts/host/BLENDER.md` — download, first launch, config, what the start line says. No MCP add-on goes on the Mac. `blender_mcp.mjs run` then sends the
@@ -357,12 +363,13 @@ script there: `POST /blender/run` with the project and `assets3d/<name>.py` as p
   write its own `assets3d/` and be refused writing elsewhere, listing the home folder, connecting to the network and
   starting another program. `sandbox-exec` is deprecated by Apple (still working, widely used, undocumented rules): if
   it is ever gone, refuses to start or stops holding, Blender jobs stay off, `/config` says why, and `blender_mcp.mjs`
-  runs Blender in the container as before. Nothing is ever run without a sandbox seen to hold.
+  in the container stops with that reason — Blender never runs in the container. Nothing is ever run without a
+  sandbox seen to hold.
 - After a macOS update, restart the server: the probe runs again.
 
 ## 11. Safety
 
 `execute_blender_code` runs arbitrary Python inside Blender with full file-system access (the official
-docs warn about this). The wrapper binds the add-on to `127.0.0.1` only, runs it in the sandboxed
-container, and the scripts come from the project. Don't open untrusted `.blend` files (they can carry
+docs warn about this). Outside a container the wrapper binds the add-on to `127.0.0.1` only; in a container
+each script runs in the host's sandboxed Blender (§10b); the scripts come from the project. Don't open untrusted `.blend` files (they can carry
 scripts), and don't expose the port. The call log (`--log`) keeps a record of every script that ran.

@@ -22,10 +22,11 @@
  * Write a script's outputs into assets3d/; files Blender writes through `call` are not recorded.
  * Every script gets PROJECT (the project's folder as the machine running Blender sees it) defined before it runs.
  *
- * On a container whose host server has Blender (Docker on a Mac: setup_browser.mjs --remote, config.json "blender"),
- * `run` goes to the host: a fresh background Blender per script inside a very conservative sandbox, checked when the
- * server starts (scripts/host/blender.mjs, blender-mcp.md §10b); start/stop/call don't apply there. If the host's
- * Blender is off (no Blender, or its sandbox was not seen to hold), Blender runs here as before.
+ * In a container (Docker, Podman) Blender runs only on the host, never here: `run` goes to the host server (Docker on a
+ * Mac: setup_browser.mjs --remote, its config.json "blender") — a fresh background Blender per script inside a very
+ * conservative sandbox, checked when the server starts (scripts/host/blender.mjs, blender-mcp.md §10b); start/stop/call
+ * don't apply there. When the host can't run it (no host server set up, the server not answering, its Blender off —
+ * none configured, or its sandbox not seen to hold) every command stops and says what to do on the host.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -35,7 +36,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { projectOf, recordGenerated, forgetGenerated, sha256File, filesUnder } from './lib/generated.mjs';
-import { remoteConfig, hostHeaders } from './lib/browser.mjs';
+import { remoteConfig, hostHeaders, inContainer, REMOTE_CONFIG, HOST_START } from './lib/browser.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BASE = path.join(os.homedir(), '.cache', 'motion-video-deps', 'blender');
@@ -57,20 +58,21 @@ const hostCall = (u, pathname, body) => new Promise((ok, bad) => {
   r.on('error', bad);
   r.end(data || undefined);
 });
+/** in a container, the host server's Blender: { rc, u, conf }. Never a Blender here: when the host can't run it (no host
+ *  server set up, the server not answering, its Blender off) this stops and says what to do on the host */
 async function hostBlender() {
+  const stop = (m, todo = HOST_START) => die(`${m} — in a container Blender runs only on the host. ${todo}`, 5);
   const rc = remoteConfig();
-  if (!rc) return null;
+  if (!rc) stop(`no host server is set up (${REMOTE_CONFIG})`);
   const u = new URL(rc.ws);
   let conf;
-  try { conf = await hostCall(u, '/config'); } catch (e) {
-    console.error(`⚠ the host server (${u.host}) did not answer — Blender runs here (${e.message})`);
-    return null;
-  }
-  if (!conf.blender) {
-    if (conf.blenderWhy !== undefined) console.error(`note: Blender on the host is off (${conf.blenderWhy}) — Blender runs here`);
-    return null;
-  }
+  try { conf = await hostCall(u, '/config'); } catch (e) { stop(`the host server (${u.host}) did not answer (${e.message})`); }
   const pinned = (fs.readFileSync(path.join(here, 'setup_blender.mjs'), 'utf8').match(/: '(\d+\.\d+)\.\d+';/) || [])[1];
+  if (!conf.blender) {
+    stop(`Blender on the host is off (${conf.blenderWhy || 'an older host server: update it with node install.mjs in the skill\'s scripts/host'})`,
+      `On the host: scripts/host/BLENDER.md — Blender ${pinned ? pinned + '.x ' : ''}in /Applications, "blender" in the installed ` +
+      'config.json, its sandbox measured (blender-measure.mjs) — then start the host server again');
+  }
   if (pinned && !String(conf.blender).startsWith(pinned + '.')) {
     console.error(`⚠ the host's Blender is ${conf.blender}, the skill's ${pinned}.x — results can differ: install Blender ${pinned} on the host`);
   }
@@ -108,9 +110,12 @@ async function hostRun(file) {
   return r.code === 0;
 }
 const argv0 = process.argv[2];
-const HOST = ['run', 'start', 'stop', 'status', 'tools', 'call', 'selftest'].includes(argv0) ? await hostBlender() : null;
-if (!HOST && !fs.existsSync(CONFIG)) die(`Blender MCP is not set up. Run:\n  node ${path.join(here, 'setup_blender.mjs')}`, 3);
-const cfg = HOST ? {} : JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+// in a container every command goes to the host's Blender (hostBlender stops when the host can't run it) — only the
+// usage text is said without it; outside a container the Blender setup_blender.mjs set up here
+const BOX = inContainer();
+const HOST = BOX && ['run', 'start', 'stop', 'status', 'tools', 'call', 'selftest', 'mcp-json'].includes(argv0) ? await hostBlender() : null;
+if (!BOX && !fs.existsSync(CONFIG)) die(`Blender MCP is not set up. Run:\n  node ${path.join(here, 'setup_blender.mjs')}`, 3);
+const cfg = BOX ? {} : JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];

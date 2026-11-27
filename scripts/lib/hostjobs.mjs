@@ -35,12 +35,11 @@ function call(u, pathname, { json, upload, method, type = 'application/x-host-jo
 
 let cached;
 /** the host server: { u, conf, cfg } — null outside a container (ffmpeg runs here). In a container without a usable
- *  host server: stop with what to do — or, with optional, say so and return false (the caller skips that step) */
-export async function hostFfmpeg(tool, { optional = false } = {}) {
+ *  host server: stop with what to do */
+export async function hostFfmpeg(tool) {
   if (!inContainer()) return null;
   if (cached) return cached;
   const fail = (m) => {
-    if (optional) { console.error(`⚠ ${tool}: ${m} — skipped (in a container ffmpeg runs only on the host)`); return false; }
     console.error(`✖ ${tool}: ${m} — in a container ffmpeg runs only on the host. ${START}`);
     process.exit(5);
   };

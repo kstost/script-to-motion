@@ -28,7 +28,7 @@
 | Google Chrome | google.com/chrome | 서버가 이 Chrome으로 영상 화면을 그립니다(Metal GPU) |
 | ffmpeg | `brew install ffmpeg` | 소리·영상 처리. VideoToolbox 인코더가 함께 들어 있습니다 |
 | Docker Desktop | docker.com | 공유 폴더를 컨테이너에 연결해 둡니다(File sharing) |
-| Blender 5.1.2 (선택) | `BLENDER.md` | 3D 에셋을 Mac의 GPU로 만들 때만. Apple 실리콘 Mac만 됩니다 |
+| Blender 5.1.2 (선택) | `BLENDER.md` | 컨테이너에서 3D 에셋을 만들 때 필요합니다. 없으면 컨테이너의 Blender 작업은 멈춥니다. Apple 실리콘 Mac만 됩니다 |
 
 ## 3. 설치 (처음 한 번)
 
@@ -72,8 +72,9 @@ ffmpeg와 Blender는 공유 폴더 밖에 있어야 합니다. 공유 폴더 안
 
 ### 3-3. Mac: (선택) Blender
 
-3D 에셋을 Mac의 GPU로 만들려면 `BLENDER.md`의 1~7단계를 따릅니다. 설치, 한 번 직접 열기, 샌드박스 측정(약 26분)을 합니다.
-Blender가 없어도 나머지는 모두 동작합니다.
+컨테이너에서 3D 에셋을 만들려면 `BLENDER.md`의 1~7단계를 따릅니다. 설치, 한 번 직접 열기, 샌드박스 측정(약 26분)을 합니다.
+컨테이너는 Blender를 호스트에서만 실행합니다. 호스트에 Blender가 없으면 컨테이너의 Blender 작업(`blender_mcp.mjs`,
+`setup_blender.mjs`)은 이유를 말하고 멈춥니다. 브라우저와 ffmpeg 작업은 Blender가 없어도 모두 동작합니다.
 
 ### 3-4. Mac: 서버 켜기
 
@@ -255,6 +256,8 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
 | `ffmpeg: none — install it` | `brew install ffmpeg`, 또는 `config.json`에 `"ffmpeg"` 경로 |
 | `config.json "ffmpeg"/"blender": … is inside a shared folder` | 그 프로그램을 공유 폴더 밖으로 옮기기 |
 | `blender: off — …` | 뒤에 나오는 이유를 보고 `BLENDER.md` 「켜졌는지 확인」의 표 |
+| 컨테이너의 `blender_mcp.mjs`가 `in a container Blender runs only on the host`라며 멈춤 | 서버가 꺼져 있거나 호스트의 Blender가 꺼져 있습니다. 메시지 앞부분에 어느 쪽인지 나옵니다. 서버는 3-4, Blender는 `BLENDER.md` |
+| 컨테이너의 `tts.mjs`가 `the host's ffmpeg could not make narration.mp3`라며 멈춤 | 서버 터미널에 나온 이유를 확인하고 tts.mjs를 다시 실행합니다. 녹음한 음성은 저장되어 있어 다시 요금이 들지 않습니다 |
 | `blender: … measure again` | macOS나 Blender가 바뀌었습니다. Blender 측정 → 서버 다시 켜기 |
 
 ## 7. 파일 위치

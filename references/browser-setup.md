@@ -116,9 +116,10 @@ Nothing is written outside the user's cache unless `--system` is used.
     (`-format_whitelist`: no playlist or concat list that opens other files), writes only into a private temporary
     folder made for the request, and the result goes back in the response: the host writes nothing into a shared
     folder but its token files. A job runs as long as its work takes (no time limit); a client that goes away stops it.
-  - **No fallback**: a tool that needs the browser or ffmpeg and finds no host server, an older one (no ffmpeg jobs),
-    or another Playwright version stops and says how to start or update it (Node tools exit with 5). Nothing then
-    runs on the container's CPU instead.
+  - **No fallback**: a tool that needs the browser, ffmpeg or Blender and finds no host server, an older one (no ffmpeg
+    jobs), another Playwright version, or a host whose Blender is off stops and says how to start or update it (Node
+    tools exit with 5). Nothing then runs on the container's CPU instead. tts.mjs asks for the host before any take is
+    recorded, so it stops before credits are spent.
   - **One run at a time, first come first served; a run's own chunks together** (the user's choice): browser sessions
     queue in arrival order, and so do ffmpeg jobs — two queues, because an MP4 chunk streams its frames from its browser
     session into its encode job as they are drawn, so those two run together (one queue would leave the encode waiting
@@ -140,7 +141,8 @@ Nothing is written outside the user's cache unless `--system` is used.
     `--no-host-render`: frame by frame through the host's browser as below.
   - **Blender**: with `"blender"` in config.json the host server also runs asset scripts in a fresh Blender, always
     inside a very conservative sandbox (blender-mcp.md §10b); the sandbox is checked at the server's start and Blender
-    jobs stay off unless it holds. Installing Blender on the Mac for it (no MCP add-on there) and measuring what its sandbox needs for the GPU
+    jobs stay off unless it holds — then `blender_mcp.mjs` in the container stops with the reason, and no Blender is
+    set up or run in the container. Installing Blender on the Mac for it (no MCP add-on there) and measuring what its sandbox needs for the GPU
     (`blender-measure.mjs`): `scripts/host/BLENDER.md`.
   - **The browser in a sandbox**: the host's Chrome runs inside a macOS sandbox (`scripts/host/browser-sandbox.mjs`)
     that closes reading the home folder and other disks (but the shared folders), writing anywhere (but its own

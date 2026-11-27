@@ -129,8 +129,8 @@ node <skill>/scripts/tts.mjs <project> [--approved [--only c03,c07 | --force]] [
    before the first word and after the last included) is your `cut`, read off `wave.mjs` (references/sound.md §1); a new
    take without one is marked `unreviewed: true` in js/cues.js and check.mjs refuses the hand-off until you set it.
 4. Applies the cuts, then lays cues out: `start = leadIn`, then `end + gapAfter` for each next cue.
-5. Writes `audio/cues/<id>.wav`, `audio/narration.wav` (t=0 aligned) and `narration.mp3` (ffmpeg), and
-   `js/cues.js`.
+5. Writes `audio/cues/<id>.wav`, `audio/narration.wav` (t=0 aligned) and `narration.mp3` (ffmpeg — in a container
+   only the host's: without the host server the run stops before any take is asked for), and `js/cues.js`.
 6. Prints the timeline.
 
 `--placeholder` makes silent audio with estimated timing and marks the data `placeholder: true`;

@@ -502,7 +502,8 @@ inner.on('close', async (code, signal) => {
 });
 
 // 4. Blender: only if a probe run shows the sandbox holding (sandbox-exec is deprecated by Apple — if it is gone or no
-//    longer holds, Blender jobs stay off and the container runs Blender itself; nothing ever runs unsandboxed)
+//    longer holds, Blender jobs stay off and blender_mcp.mjs in the container stops with the reason; nothing ever runs
+//    unsandboxed, and the container never runs Blender itself)
 if (blender) {
   console.log('checking the Blender sandbox …');
   blenderCheck = await blend.check();

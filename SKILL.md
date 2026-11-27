@@ -238,17 +238,19 @@ say so in one line. If render.py cannot show something you need to see, tell the
 way of your own. **Every brief you give a subagent** (an illustration worker, a chapter builder, a reviewer) still
 carries this section word for word.
 
-**In a container, the browser and ffmpeg run only on the host (absolute).** In a container (Docker, Podman) every
-browser job and every ffmpeg job of the skill runs on the host through the host server, never in the container:
+**In a container, the browser, ffmpeg and Blender run only on the host (absolute).** In a container (Docker, Podman)
+every browser job, every ffmpeg job and every Blender run of the skill goes to the host through the host server, never
+the container:
 `render.py` (sheets, `--art`, MP4 frames, encoding, sound, joining), `snapshot.mjs`, `wave.mjs`, `stills.mjs`, `dub.mjs`,
-`preview_art.mjs`, `tts.mjs`'s MP3, `media_info.mjs`. Node-only work (check.mjs, sync.mjs, tts.mjs's API calls) runs in
-the container. The host server is installed on the host by the user, outside every shared folder (`node install.mjs` in
+`preview_art.mjs`, `tts.mjs`'s MP3, `media_info.mjs`, `blender_mcp.mjs`. Node-only work (check.mjs, sync.mjs, tts.mjs's
+API calls) runs in the container. The host server is installed on the host by the user, outside every shared folder (`node install.mjs` in
 the skill's `scripts/host`, then `node "<installed folder>/host-server.mjs"`), and recorded here once with
 `setup_browser.mjs --remote ws://host.docker.internal:47801/pw` (browser-setup.md §4). ffmpeg there runs as a fixed set
 of jobs: a request names a file relative to a shared folder and gives numbers and choices only, checked there
 (`scripts/host/media.mjs`, `video.mjs`). A tool that finds no host server (or an older one, or another Playwright
-version) stops and says how to start or update it: tell the user that in one line, and never work around it with a
-browser or ffmpeg in the container. Outside a container both run on the machine itself.
+version, or a host whose Blender is off) stops and says how to start or update it: tell the user that in one line, and
+never work around it with a browser, ffmpeg or Blender in the container. Outside a container all three run on the
+machine itself.
 
 ## No slides, no boxes: motion design, never a document (absolute)
 
@@ -1009,13 +1011,16 @@ node $S/blender_mcp.mjs stop
 
 - Blender only makes assets; the video renders them with three.js on the player clock
   (`mixer.setTime(t)`, camera from values tweened on `tl`, `s3d.render()` in `onFrame`).
-- On ARM Linux (Docker on Apple silicon) the official x86_64 Blender runs through Rosetta with a
-  user-space runtime — setup handles it.
+- On ARM Linux (outside a container) the official x86_64 Blender runs through x86_64 emulation (Rosetta for Linux, or
+  QEMU binfmt) with a user-space runtime — setup handles it.
 - Asset scripts are idempotent, return `result` (use `stats()`), export with `export_glb()`; keep
   `.py`, `.blend`, `.glb` in `assets3d/`; paths start from `PROJECT` (set by `blender_mcp.mjs`), and they write only
   into `assets3d/` and `screenshots/blender/`. Tell the user in one line before the first Blender download.
-- In a container whose host server has Blender, `run` goes to the host: a fresh Blender per script, always inside a very
-  conservative sandbox checked at the server's start (blender-mcp.md §10b); otherwise Blender runs in the container.
+- In a container Blender runs only on the host: `run` goes to the host server, a fresh Blender per script, always inside
+  a very conservative sandbox checked at the server's start (blender-mcp.md §10b). `setup_blender.mjs` installs nothing
+  there, `start`/`stop` have nothing to do, `call`/`tools` are not available (no session on the host: inspect from the
+  script's `result`), and with the host's Blender off every command stops with the reason — never a Blender in the
+  container.
 - **Agents building assets at the same time: one Blender each, on its own `--port`** (on every command), with its
   own call log and asset names; `status --port N` before the first `run`, because a script's `reset_scene()` wipes
   whatever Blender it reaches.

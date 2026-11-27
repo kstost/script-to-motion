@@ -11,13 +11,16 @@
  *
  * Result (all under ~/.cache/motion-video-deps/blender/):
  *   blender-<v>-linux-x64/   official Blender build (SHA256-verified)
- *   x64root/                 x86_64 runtime libraries — only on non-x86_64 Linux hosts (e.g. Apple-silicon
- *                            Docker with Rosetta), fetched from the Ubuntu/Debian amd64 archive
+ *   x64root/                 x86_64 runtime libraries — only on non-x86_64 Linux machines (e.g. ARM Linux running
+ *                            x86_64 programs through QEMU binfmt), fetched from the Ubuntu/Debian amd64 archive
  *   bin/blender              launcher that runs Blender correctly on this machine
  *   blender_mcp/             the official MCP repository at a pinned revision
  *   venv/                    Python venv with the MCP server (`blender-mcp`)
  *   blender.json             paths used by blender_mcp.mjs
  * then runs blender_mcp.mjs selftest (start Blender, call a tool, export a GLB, stop).
+ *
+ * In a container (Docker, Podman) nothing is set up: Blender runs only on the host, through the host server
+ * (scripts/host/BLENDER.md on the host). This only says whether the host's Blender is on (blender_mcp.mjs status).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,6 +29,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { osRelease, archiveFor, DebRepo } from './lib/debs.mjs';
+import { inContainer } from './lib/browser.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -44,6 +48,15 @@ const has = (cmd) => run('sh', ['-c', `command -v ${cmd}`]).status === 0;
 const LINUX = process.platform === 'linux';
 const OSR = LINUX ? osRelease() : {};
 const HOST_X64 = process.arch === 'x64';
+
+// ---------- a container: Blender runs only on the host, never here ----------
+// No Blender, runtime libraries or MCP server go into a container: the host server runs each asset script in its own
+// Blender. Asked here: is the host's Blender on (blender_mcp.mjs status stops and says what to do when it is not)
+if (inContainer()) {
+  say('a container: Blender runs only on the host (the host server), never here — nothing is set up in the container');
+  const st = run(process.execPath, [path.join(here, 'blender_mcp.mjs'), 'status'], { stdio: 'inherit' });
+  process.exit(st.status ?? 1);
+}
 
 // x86_64 runtime libraries Blender links against, by file name → Ubuntu/Debian package candidates
 const X64_LIBS = {
@@ -115,7 +128,7 @@ if (opt.check) {
   say('\n== recommendation');
   const cfg = fs.existsSync(CONFIG) ? JSON.parse(fs.readFileSync(CONFIG, 'utf8')) : null;
   const ready = cfg && cfg.launcher && fs.existsSync(cfg.launcher) && cfg.server && fs.existsSync(cfg.server);
-  if (LINUX && !emu.ok && !HOST_X64) say('  This ARM Linux host cannot run x86_64 programs, and Blender ships no official ARM Linux build.\n  Docker Desktop on a Mac: Settings → General → enable "Use Rosetta for x86_64/amd64 emulation on Apple Silicon", restart.\n  Other hosts: install qemu-user-static + binfmt (admin), or run Blender MCP on another machine.');
+  if (LINUX && !emu.ok && !HOST_X64) say('  This ARM Linux machine cannot run x86_64 programs, and Blender ships no official ARM Linux build.\n  Install qemu-user-static + binfmt (admin), or run Blender MCP on another machine.');
   else if (!pyOk && !ready) say('  ' + PY_HELP + '.');
   else if (ready) say(`  Ready: Blender ${cfg.version || ''} + MCP server are set up (${CONFIG}). Use blender_mcp.mjs start; rerun without --check only to repair or change versions.`);
   else say('  Run without --check to set everything up (Blender ~400 MB download, x86_64 runtime libraries if needed, MCP venv).');

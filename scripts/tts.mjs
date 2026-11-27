@@ -8,7 +8,9 @@
  * as Fish Audio returned it, applies the cuts the agent wrote, lays the cues end to end with gaps, and writes:
  *   audio/cues/<id>.wav        one file per cue
  *   audio/narration.wav        the full narration, t=0 aligned with the video's t=0
- *   audio/narration.mp3        same, compressed (if ffmpeg is available) — used by the player
+ *   audio/narration.mp3        same, compressed — used by the player. In a container the host's ffmpeg makes it (the
+ *                              host server, lib/hostjobs.mjs) and the run stops without it; elsewhere the ffmpeg here,
+ *                              if there is one
  *   js/cues.js                 window.VIDEO_DATA: cue timings the scenes are anchored to
  *   script.txt                 the script as plain text: every cue's text, one per line, no ids or times
  *
@@ -365,6 +367,12 @@ for (const c of cues) {
   });
 }
 
+// in a container narration.mp3 is made only by the host's ffmpeg (lib/hostjobs.mjs), never here: the host server is asked
+// for now, before any take is asked for, so a container without it stops before credits are spent — and so does a
+// project in no folder the host shares. Outside a container this is null and the ffmpeg here makes it.
+const ffHost = await hostFfmpeg('tts.mjs');
+if (ffHost) sharedRel(ffHost, path.join(dir, 'audio', 'narration.wav'), 'tts.mjs');
+
 const freshFiles = [];   // takes synthesized in this run — recorded in generated.json as soon as the synthesis ends,
 let takes;               // whether it succeeded or not, so nothing that stops the run later leaves a paid take unrecorded
 try {
@@ -497,24 +505,31 @@ timeline.forEach((c, i) => {
 const wavPath = path.join(audioDir, 'narration.wav');
 const mp3Path = path.join(audioDir, 'narration.mp3');
 fs.writeFileSync(wavPath, wavBuffer(mix));
-if (fs.existsSync(mp3Path)) fs.unlinkSync(mp3Path);
+recordGenerated([...timeline.map((c) => path.join(cueDir, `${c.id}.wav`)), wavPath], 'tts.mjs');   // (recorded before the MP3, which can stop the run)
 
 let runtimeAudio = 'audio/narration.wav';
-// narration.mp3 (what the player streams): the host's ffmpeg in a container (lib/hostjobs.mjs), else the one here
-const ffHost = await hostFfmpeg('tts.mjs', { optional: true });
+// narration.mp3 (what the player streams): in a container the host's ffmpeg (ffHost, asked for before the takes), else
+// the one here. When the host's job fails the run stops before js/cues.js is written — the previous narration.mp3 is
+// left in place (the new one replaces it only once made), so the old js/cues.js still names a file that is there. The
+// takes are cached and recorded already: running it again once the host server is back costs nothing
 if (ffHost) {
   try {
     const { body } = await hostJob(ffHost, 'audio-out', { ...sharedRel(ffHost, wavPath, 'tts.mjs'), filters: [], format: 'mp3-192' });
     fs.writeFileSync(mp3Path, body);
     runtimeAudio = 'audio/narration.mp3';
     await reportResults(ffHost, [mp3Path]);              // (the host server's log names it)
-  } catch (e) { console.warn(`⚠ the host's ffmpeg could not make narration.mp3 (${e.message}) — the player will use narration.wav`); }
-} else if (ffHost === null) {
+  } catch (e) {
+    die(`the host's ffmpeg could not make narration.mp3 (${e.message}) — in a container ffmpeg runs only on the host; ` +
+      'js/cues.js and narration.mp3 were left as they were. Check the host server (its terminal says why), then run tts.mjs again: the takes are ' +
+      'cached, nothing is charged again', 5);
+  }
+} else {
+  if (fs.existsSync(mp3Path)) fs.unlinkSync(mp3Path);   // (no ffmpeg here: js/cues.js below names narration.wav, no stale MP3 left)
   const ff = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', wavPath, '-codec:a', 'libmp3lame', '-b:a', '192k', mp3Path]);
   if (!ff.error && ff.status === 0) runtimeAudio = 'audio/narration.mp3';
   else console.warn('⚠ ffmpeg unavailable or failed — the player will use narration.wav');
-} else console.warn('⚠ the player will use narration.wav');
-recordGenerated([...timeline.map((c) => path.join(cueDir, `${c.id}.wav`)), wavPath, ...(fs.existsSync(mp3Path) ? [mp3Path] : [])], 'tts.mjs');
+}
+if (fs.existsSync(mp3Path)) recordGenerated([mp3Path], 'tts.mjs');
 
 // ---------- write js/cues.js ----------
 const data = {
