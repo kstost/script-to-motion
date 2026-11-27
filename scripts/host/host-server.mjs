@@ -17,7 +17,7 @@
  *   shared: the host folders the container mounts (Docker's file sharing). The container's tools open the video's
  *   page from the host's copy of the files, so they must know where a container folder lives here.
  *
- * One port, six things on it:
+ * One port, seven things on it:
  *   GET /config     { playwright, ws, auth, shared: [{ host, tokenHash }], ffmpeg, media, ffprobe, encoders, blender, … }
  *                   — at start a token file (.host-server-token, a random id) is written into each shared folder; the
  *                   container finds which of its own folders holds a file with the same SHA-256, so the pairing is read
@@ -34,6 +34,8 @@
  *                   mastering, MP3, probe, footage stills, playback copies, render.py's chunk encoding and joining):
  *                   a fixed set of jobs, every value checked, the result streamed back — media.mjs.
  *   POST /result    a tool's report of the files it made, logged with their full path here (nothing else is done)
+ *   POST /render    a whole render.py run on the host for a project in a shared folder (the host's own copy of render.py,
+ *                   inside a sandbox: render-job.mjs) — the frames never cross to the container; its output streams back
  *   POST /blender/run  an asset script (assets3d/<name>.py of a project) in a fresh background Blender inside a very
  *                   conservative sandbox: no network, no program but Blender, writes only the project's assets3d/ and
  *                   screenshots/blender/; the GPU (Metal) when blender-measure.mjs measured what it needs on this Mac
@@ -68,6 +70,7 @@ import { findFfmpeg, videoJobs } from './video.mjs';
 import { findBlender, blenderJobs, loadGrants, KERNEL_CACHE } from './blender.mjs';
 import { mediaJobs } from './media.mjs';
 import { findChrome, tempFolders, chromeLauncher, probeFile, checkBrowser, browserDenials } from './browser-sandbox.mjs';
+import { findRender, renderJobs } from './render-job.mjs';
 import { spawnSync } from 'node:child_process';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -111,6 +114,9 @@ try { blender = findBlender(cfg.blender); } catch (e) { blenderProblem = e.messa
 const grants = blender ? loadGrants(here, blender) : { rules: [], device: 'CPU' };
 const blend = blenderJobs({ blender, shared, skillDir: here, probePort: port, grants });
 let blenderCheck = { ok: false, why: 'not checked yet' };
+// render.py run here, in a sandbox of its own (render-job.mjs): what it needs on this Mac, found now; checked at start
+const renderFound = findRender({ cfg, here, ffmpeg, chrome, temps, inShared });
+let renderCheck = { ok: false, why: 'not checked yet' };
 
 // ---------- the front: /config, /video/… and the WebSocket, on one port ----------
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -185,33 +191,61 @@ function logJob(req, res, kind, pathname) {
   return id;
 }
 
-// ---------- the queues: one browser session at a time and one ffmpeg job at a time, each in arrival order ----------
-// (the user's choice: requests that arrive together wait their turn, first come first served, instead of running side by
-// side). Two queues, not one: an MP4 chunk streams its frames from its browser session into its encode job as they are
+// ---------- the queues: one run at a time in each, in arrival order ----------
+// (the user's choice: the requests of different tool runs that arrive together wait their turn, first come first served,
+// instead of running side by side.) A run is one command of a tool. render.py names its run in every request, from all
+// its worker processes (X-Motion-Run, a random id), with how many of its chunks it draws at once (X-Motion-Jobs: its
+// worker count): the requests of the run going now go together, up to that many — also the user's choice, so that a
+// movie made from a container takes about the time it takes on the Mac (`--jobs 5` used to draw its chunks one after
+// another here). A request that names no run (the other tools) is a run of its own, alone.
+// Two queues, not one: an MP4 chunk streams its frames from its browser session into its encode job as they are
 // drawn, so the two must run together — in one queue the encode would wait for its own browser and neither would end.
-// Nothing else in a tool asks for a second job of the same kind while it holds one (render.py's other ffmpeg jobs run
-// after its chunks). Blender runs one at a time in blender.mjs.
+// Nothing in a tool holds a browser while it waits for a second one of its own beyond its count (render.py's main
+// process opens none while its workers draw). Blender runs one at a time in blender.mjs.
 function lane() {
-  let tail = Promise.resolve(), waiting = 0, busy = false;
+  let cur = null;                         // the run going now: { run, max, n } — n: its requests going
+  const waiting = [];                     // [{ run, max, go }], in arrival order
+  const joins = (w) => cur && cur.run !== null && w.run === cur.run && cur.n < cur.max;
+  const go = (w) => { cur.n++; w.go(cur); };
+  // after a request ends: when its run has none left going, the first waiting request's run goes next; then every
+  // waiting request of the run going now goes, up to its count
+  const next = () => {
+    if (cur && cur.n === 0) cur = null;
+    if (!cur && waiting.length) { cur = { run: waiting[0].run, max: waiting[0].max, n: 0 }; go(waiting.shift()); }
+    for (let i = 0; i < waiting.length;) {
+      if (joins(waiting[i])) go(waiting.splice(i, 1)[0]);
+      else i++;
+    }
+  };
   return {
-    /** wait for this request's turn — onWait(ahead) first, when there are requests ahead of it → release() */
-    async enter(onWait) {
-      const ahead = waiting + (busy ? 1 : 0);
-      if (ahead && onWait) onWait(ahead);
-      waiting++;
-      let free;
-      const mine = new Promise((r) => { free = r; });
-      const prev = tail;
-      tail = prev.then(() => mine);
-      await prev;
-      waiting--;
-      busy = true;
-      let done = false;
-      return () => { if (done) return; done = true; busy = false; free(); };
+    /** wait for this request's turn — { run, max } from runOf(req); onWait(ahead) first, when it has to wait → release() */
+    enter({ run, max }, onWait) {
+      return new Promise((resolve) => {
+        let done = false;
+        const w = { run, max, go: (g) => resolve(() => { if (done) return; done = true; g.n--; next(); }) };
+        if (!cur) { cur = { run, max, n: 0 }; go(w); return; }
+        if (joins(w)) { go(w); return; }
+        if (onWait) onWait(cur.n + waiting.length);
+        waiting.push(w);
+      });
     },
   };
 }
 const lanes = { browser: lane(), ffmpeg: lane() };
+/** the run a request belongs to and how many of its requests may go at once (see the queues above). No run, or one not
+ *  written as render.py writes it (16–64 hex digits): a run of its own. The count is a whole number from 1 to 32 — a
+ *  bound on a header's value, not a measure of this Mac */
+const runOf = (req) => {
+  const run = req.headers['x-motion-run'], n = Number(req.headers['x-motion-jobs']);
+  if (typeof run !== 'string' || !/^[0-9a-f]{16,64}$/.test(run)) return { run: null, max: 1 };
+  return { run, max: Number.isInteger(n) && n >= 1 && n <= 32 ? n : 1 };
+};
+// POST /render takes both queues (it draws and encodes here): the queues, runOf, and a line for a run that waits
+// What render.py prints shows here as it prints it, line by line (the user's choice), cleaned of control characters
+// like every value from the container's side: its text can carry the project's names and its pages' messages
+const rend = renderJobs({ found: renderFound, app: chrome.app, temps, shared,
+  lanes: { ...lanes, runOf, onWait: (req) => (ahead) => say('render', `⋯ waiting its turn (${ahead} ahead)${toolOf(req)}`) },
+  print: (line) => console.log(clean(line.replace(/\r$/, ''), 4000)) });
 
 /** POST /result { files: [{ share, file }] } — a tool's report of the files it made (render.py's sheets and movie, …),
  *  logged with their full path here. It only logs: nothing is read but each file's status. Each path is checked like a
@@ -285,11 +319,13 @@ const front = http.createServer(async (req, res) => {
       return;
     }
   }
-  const kind = pathname.startsWith('/ffmpeg/') ? 'ffmpeg' : pathname.startsWith('/video/') ? 'video' : pathname.startsWith('/blender/') ? 'blender' : null;
+  const kind = pathname.startsWith('/ffmpeg/') ? 'ffmpeg' : pathname.startsWith('/video/') ? 'video' : pathname.startsWith('/blender/') ? 'blender'
+    : pathname === '/render' ? 'render' : null;
   if (kind) {
     const id = logJob(req, res, kind, pathname);
-    if (kind !== 'blender') {                        // the host's ffmpeg: one job at a time, in arrival order
-      const release = await lanes.ffmpeg.enter((ahead) => say(kind, `⋯ #${id} ${pathname} — waiting its turn (${ahead} ahead)${toolOf(req)}`));
+    if (kind !== 'blender' && kind !== 'render') {   // the host's ffmpeg: one run at a time, in arrival order (the queues)
+      // (render-job.mjs takes the browser's queue and ffmpeg's itself, once its request has been checked)
+      const release = await lanes.ffmpeg.enter(runOf(req), (ahead) => say(kind, `⋯ #${id} ${pathname} — waiting its turn (${ahead} ahead)${toolOf(req)}`));
       if (req.socket.destroyed) { release(); return; }   // gone while it waited
       res.on('close', release);
       res.logBegin();
@@ -304,10 +340,11 @@ const front = http.createServer(async (req, res) => {
       browserSandbox: { checked: true, chromeOwn: ownSandbox },
       blender: blend.enabled() ? blender.version : null, blenderWhy: blend.enabled() ? null : blenderCheck.why,
       blenderDevice: blend.enabled() ? blend.device() : null,
+      render: rend.enabled(), renderWhy: rend.enabled() ? null : renderCheck.why,
       media: !!ffmpeg, ffprobe: !!ffprobe, encoders }));
     return;
   }
-  try { if (await video(req, res, pathname) || await media(req, res, pathname) || await blend.handle(req, res, pathname)) return; } catch { if (!res.headersSent) res.writeHead(500); res.end(); return; }
+  try { if (await video(req, res, pathname) || await media(req, res, pathname) || await blend.handle(req, res, pathname) || await rend.handle(req, res, pathname)) return; } catch { if (!res.headersSent) res.writeHead(500); res.end(); return; }
   res.writeHead(404).end();
 });
 // no time limit on a request: an encode streams its frames up for as long as the chunk takes to draw, and a job runs as
@@ -321,8 +358,9 @@ front.on('upgrade', async (req, socket, head) => {
   if (!ready || innerPort === null) return refuse('503 Service Unavailable');
   if (!authorized(req)) return refuse('401 Unauthorized', 'no valid token');
   const id = ++seq, tool = toolOf(req);
-  // one browser session at a time, in arrival order (the queues above); the tool's connect waits until then
-  const release = await lanes.browser.enter((ahead) => say('browser', `⋯ #${id} waiting its turn (${ahead} ahead)${tool}`));
+  // one run at a time, in arrival order — a run's own sessions together, up to its count (the queues above); the tool's
+  // connect waits until then
+  const release = await lanes.browser.enter(runOf(req), (ahead) => say('browser', `⋯ #${id} waiting its turn (${ahead} ahead)${tool}`));
   if (socket.destroyed) { release(); say('browser', `■ #${id} gone before its turn${tool}`); return; }
   socket.once('close', release);
   const t0 = Date.now();
@@ -345,7 +383,7 @@ front.on('upgrade', async (req, socket, head) => {
     up.on('data', (d) => { got += d.length; });
     socket.pipe(up).pipe(socket);
   });
-  up.on('error', () => socket.destroy());
+  up.on('error', (e) => { say('browser', `✖ #${id} the browser inside did not take the connection (${clean(e.code || e.message, 60)})${tool}`); socket.destroy(); });
   socket.on('error', () => up.destroy());
 });
 
@@ -450,6 +488,18 @@ if (!inner) {
   console.error(denied.length ? `  the sandbox refused (system log):\n${denied.slice(0, 20).map((d) => `    ${d}`).join('\n')}` : '  the system log shows no refusal by the sandbox');
   await stop(1);
 }
+// Chrome going away (it crashed, or something ended it) closes the Playwright server inside with it, and the front
+// would go on taking browser connections and dropping each at once (the tool sees "socket hang up"). So the server
+// says when and how Chrome ended, with what the sandbox refused the browser just before, and stops: start it again.
+const chosenAt = Date.now();
+inner.on('close', async (code, signal) => {
+  if (closing) return;
+  ready = false;
+  say('browser', `✖ Chrome stopped (${signal ? `signal ${signal}` : `exit code ${code}`}) ${took(Date.now() - chosenAt)} after its check — this server stops too; start it again`);
+  const denied = await browserDenials(chrome.name, new Date(Math.max(chosenAt, Date.now() - 60000)), new Date(Date.now() + 1000));
+  console.error(denied.length ? `  the sandbox refused (system log, up to a minute before):\n${denied.slice(0, 20).map((d) => `    ${d}`).join('\n')}` : '  the system log shows no refusal by the sandbox in that time');
+  await stop(1);
+});
 
 // 4. Blender: only if a probe run shows the sandbox holding (sandbox-exec is deprecated by Apple — if it is gone or no
 //    longer holds, Blender jobs stay off and the container runs Blender itself; nothing ever runs unsandboxed)
@@ -457,6 +507,11 @@ if (blender) {
   console.log('checking the Blender sandbox …');
   blenderCheck = await blend.check();
 } else blenderCheck = { ok: false, why: blenderProblem || 'no Blender configured (config.json "blender")' };
+
+// 5. render.py here: only if a probe in its sandbox shows the sandbox holding and the GPU drawing (render-job.mjs);
+//    otherwise render.py in a container draws through the browser above, frame by frame
+if (!renderFound.problem) console.log('checking the render sandbox …');
+renderCheck = await rend.check();
 
 innerPort = Number(new URL(inner.wsEndpoint()).port);
 ready = true;
@@ -468,5 +523,6 @@ for (const t of tried) console.log(`  browser: ${t}`);
 console.log(`  ffmpeg: ${ffmpeg ? `${ffmpeg} · encoders: ${encoders.join(', ') || 'none of the ones the tools use'}${ffprobe ? '' : ' · no ffprobe'}` : 'none — install it: brew install ffmpeg (the tools in a container need it)'}`);
 console.log(`  blender: ${blenderCheck.ok ? `${blender.version} · sandbox checked and holding · ${blend.device() === 'METAL' ? `GPU (Metal: ${(blenderCheck.metal || []).join(', ')})` : 'CPU'} · ${grants.rules.length} measured grant(s) (no network, no other program, writes only assets3d/, screenshots/blender/ and the GPU caches: ${KERNEL_CACHE}, Blender's Metal cache — don't open Blender by hand, BLENDER.md)` : `off — ${blenderCheck.why}`}`);
 if (!blenderCheck.ok && grants.problem) console.log(`  blender: ${grants.problem}`);
+console.log(`  render: ${renderCheck.ok ? `render.py runs here for a container (POST /render) · sandbox checked and holding (reads only the project and render.py's environment ${renderFound.venv}, writes only the project and the temporary folders, no other program, loopback only) · WebGL ${renderCheck.gl}` : `off — ${renderCheck.why}`}`);
 if (blenderCheck.denied && blenderCheck.denied.length) console.log(`  the sandbox refused during the check: ${blenderCheck.denied.slice(0, 12).join(' | ')}`);
 console.log(`in the container, once: node <skill>/scripts/setup_browser.mjs --remote ws://host.docker.internal:${port}/pw`);

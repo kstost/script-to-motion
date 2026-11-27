@@ -257,7 +257,12 @@ export async function runSandboxed({ blender, proj, code: script, blend = null, 
     const args = [...Object.entries(params).flatMap(([k, v]) => ['-D', `${k}=${v}`]), '-f', profileFile, blender.bin,
       '-b', '--factory-startup', '--python-exit-code', '1', ...(blend ? [blend] : []), '--python', runner,
       '--', '--cycles-device', device === 'METAL' ? 'METAL' : 'CPU'];
+    // USER and LOGNAME: the glog inside Blender (utilities.cc) takes the user name from USER as Blender loads; without
+    // it, it asks the directory service — which the sandbox refuses (mach-lookup opendirectoryd.libinfo) — and the
+    // answer it sometimes got back held no name: Blender died at load (SIGSEGV in strlen, macOS's crash window)
+    const user = os.userInfo().username;
     const env = { PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8', HOME: path.join(tmp, 'home'), TMPDIR: path.join(tmp, 'tmp') + '/',
+      USER: user, LOGNAME: user,
       BLENDER_USER_CONFIG: path.join(tmp, 'config'), BLENDER_USER_SCRIPTS: path.join(tmp, 'scripts'),
       BLENDER_USER_DATAFILES: path.join(tmp, 'datafiles'), XDG_CACHE_HOME: xdg };
     const started = new Date();

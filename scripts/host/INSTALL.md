@@ -125,6 +125,33 @@ Chrome은 macOS 샌드박스 안에서 돕니다. 컨테이너가 Chrome을 움�
 - Chrome은 `/Applications`에 설치되어 있어야 합니다(홈 폴더 안의 Chrome은 샌드박스가 막습니다). 다른 위치는 `config.json`에
   `"chrome": "<Chrome 실행 파일 경로>"`.
 
+### 렌더 샌드박스 (render.py를 Mac에서 통째로)
+
+컨테이너에서 `render.py`를 실행하면, 호스트 서버가 받는 한 렌더 전체를 Mac에서 돌립니다(`POST /render`,
+`render-job.mjs`). 찍은 그림이 컨테이너를 오가지 않아서 Mac에서 직접 실행한 것과 거의 같은 시간에 끝납니다. 진행 출력은
+컨테이너 화면에 그대로 나오고(Mac 경로는 컨테이너 경로로 바꿔 보여 줌), 컨테이너에서 Ctrl+C를 누르면 Mac의 실행도 Ctrl+C처럼
+멈춥니다(만든 데까지 저장).
+
+- 실행하는 것은 프로젝트의 render.py가 아니라 `install.mjs`가 호스트 서버 옆에 복사해 둔 render.py입니다. 컨테이너가 고칠 수
+  있는 코드는 Mac에서 실행하지 않습니다. render.py를 고친 뒤에는 `node install.mjs`로 갱신합니다.
+- Python은 render.py가 Mac에서 처음 실행될 때 만든 가상환경(`~/.cache/motion-render-venv`, Playwright가 들어 있음)의 것을
+  씁니다. 없으면 Mac에서 아무 프로젝트로 `python3 render.py --to 1`을 한 번 실행해 만들어 둡니다. 다른 위치는 `config.json`에
+  `"renderVenv": "<가상환경 폴더>"`.
+- 프로젝트의 페이지, 미디어, JSON은 컨테이너가 쓸 수 있는 것이라, 렌더 전체를 macOS 샌드박스 안에서 돌립니다.
+
+| 막는 것 | 예외 |
+|---|---|
+| `/Users`와 `/Volumes`의 파일 내용, 폴더 목록 읽기 | 그 프로젝트 폴더, 가상환경, 설치된 render.py |
+| 파일 쓰기 | 그 프로젝트 폴더, 사용자 임시 폴더와 캐시 폴더(조각 작업 폴더, Chrome 프로필, GPU 캐시), `/dev`. 가상환경은 쓰지 못합니다(여기에 쓴 코드는 나중에 render.py를 손으로 돌릴 때 샌드박스 밖에서 실행되므로) |
+| 다른 프로그램 실행 | 가상환경의 Python과 그 원본 Python, 가상환경 안의 것(Playwright의 node), Chrome 앱, ffmpeg 폴더 |
+| 네트워크(IP) | Mac 자신(loopback)만. render.py가 프로젝트 페이지를 `127.0.0.1`에서 Chrome에 보여 줍니다 |
+
+- 서버는 켤 때마다 같은 샌드박스에서 시험합니다. `~/Library/Caches/script-to-motion/render-check`에 시험 프로젝트를 만들고,
+  홈 폴더의 파일 읽기, 프로젝트 밖 쓰기, 다른 프로그램 실행, 외부 네트워크가 막히는지, 프로젝트 읽고 쓰기, loopback,
+  VideoToolbox 인코딩, Chrome의 GPU(WebGL) 그리기는 되는지 봅니다. 하나라도 어긋나면 `/render`는 꺼지고(`render: off — 이유`),
+  컨테이너의 render.py는 예전처럼 프레임마다 호스트 브라우저를 불러 그립니다.
+- 컨테이너에서 일부러 예전 방식으로 돌리려면 `render.py --no-host-render`.
+
 ### 3-5. 컨테이너: 연결 (한 번)
 
 컨테이너 안에서:
@@ -188,11 +215,12 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
   - `/config` 조회는 찍지 않습니다.
 - **두 번 켜면**: 두 번째는 `port 47801 is in use — is the host server already running?`을 내고 아무것도 건드리지 않고
   끝납니다.
-- **동시에 여러 요청이 오면**: 들어온 순서대로 줄을 세워 하나씩 처리합니다(FIFO). 브라우저 연결 하나, ffmpeg 작업
-  하나가 각각 한 번에 하나만 돌고, 나머지는 차례를 기다립니다(로그에 `⋯ #번호 waiting its turn (N ahead)`). 브라우저와
-  ffmpeg는 따로 줄을 섭니다. MP4를 만들 때는 브라우저가 그린 프레임이 바로 인코딩으로 들어가서, 한 조각의 브라우저와
-  인코딩이 함께 돌아야 하기 때문입니다. Blender도 한 번에 하나씩 돕니다. 그래서 `--jobs 5`로 MP4를 만들어도 조각은
-  하나씩 차례로 그려집니다.
+- **동시에 여러 요청이 오면**: 명령 한 번(실행 하나)씩, 들어온 순서대로 처리합니다. render.py는 요청마다 이번 실행의
+  번호(`X-Motion-Run`)와 동시에 그리는 조각 수(`X-Motion-Jobs`)를 보냅니다. 지금 차례인 실행의 요청은 그 수만큼 함께
+  돌아서, `--jobs 5`로 MP4를 만들면 Mac에서 직접 돌릴 때처럼 조각들이 동시에 그려집니다. 다른 실행과, 실행 번호를 보내지
+  않는 다른 도구(요청 하나가 실행 하나)는 앞 실행의 요청이 모두 끝날 때까지 기다립니다(로그에 `⋯ #번호 waiting its turn
+  (N ahead)`). 브라우저와 ffmpeg는 따로 줄을 섭니다. MP4를 만들 때는 브라우저가 그린 프레임이 바로 인코딩으로 들어가서,
+  한 조각의 브라우저와 인코딩이 함께 돌아야 하기 때문입니다. Blender는 한 번에 하나씩 돕니다.
 - **꺼져 있을 때 컨테이너 도구**: 멈추고 `start it on the host: node install.mjs …`처럼 켜는 방법을 알려 줍니다(Node 도구는
   종료 코드 5).
 

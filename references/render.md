@@ -46,8 +46,14 @@ and is spread at random. `--quality ultra` compresses losslessly: JPEG 100 captu
 BT.709 YUV 4:4:4 with no resize and no colour halving, libx264 at qp 0 (High 4:4:4 Predictive) — only the 8-bit RGB → YUV
 rounding and JPEG 100 itself lose anything. Not H.264 RGB: players that ignore its GBR tag show it green and pink. Files
 are very large and some players (QuickTime) do not play 4:4:4 H.264; the sound is the same as with high/max.
-On a Mac: Metal drawing and VideoToolbox encoding. In a container the browser and ffmpeg are the host's only (the
-host server — browser-setup.md §4): the host's GPU browser draws, each chunk's frames stream up to the host's ffmpeg as
+On a Mac: Metal drawing and VideoToolbox encoding. In a container, when the host server takes it (its `/config` says
+`render: true`), the whole run is the host's: render.py sends its options to `POST /render` and shows what the host's
+own copy of render.py prints there — inside a sandbox that reads only the project and render.py's environment, writes
+only the project and the temporary folders, runs no other program and reaches only the loopback (scripts/host/INSTALL.md
+「렌더 샌드박스」) — with the host's paths written as the container's; the frames never cross to the container, so it
+takes about the time it takes on the Mac, and Ctrl+C stops the host's run like Ctrl+C there. `--no-host-render`, or a
+host that does not take it (`renderWhy` says why), draws as follows instead, with the browser and ffmpeg still the
+host's only (the host server — browser-setup.md §4): the host's GPU browser draws, each chunk's frames stream up to the host's ffmpeg as
 they are drawn (VideoToolbox when the host has it), the chunks lie in the project's `.render-work/<key>/` where the
 host's ffmpeg joins them with the narration and the clips' sound, and the folder goes when the movie is made. Without
 the host server it stops and says how to start it. README 「MP4로 굽기」 has the user-facing details.

@@ -83,7 +83,7 @@ the player plays it (clips' masters from js/media-src.js). Footage pictures are 
 scripts/stills.mjs (headless Chrome plays no H.264); a run stops before drawing when they are missing, smaller than this
 resolution needs (a blurry clip) or cut at another fps, and prints the stills.mjs command for this render.
 """
-import argparse, atexit, errno, hashlib, http.server, io, json, multiprocessing as mp, os, random, re, shutil, signal, socketserver, subprocess, sys, tempfile, threading, time, traceback, unicodedata
+import argparse, atexit, errno, hashlib, http.server, io, json, multiprocessing as mp, os, queue, random, re, shutil, signal, socketserver, subprocess, sys, tempfile, threading, time, traceback, unicodedata
 from functools import partial
 from pathlib import Path
 
@@ -499,6 +499,11 @@ SOFT = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshade
 GPU_MAC = ['--use-angle=metal', '--enable-gpu-rasterization', '--ignore-gpu-blocklist', '--enable-zero-copy']
 COMMON = ['--disable-gpu-vsync', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
           '--disable-backgrounding-occluded-windows', '--autoplay-policy=no-user-gesture-required']
+# run by the host server for a container (its POST /render: scripts/host/render-job.mjs), inside its sandbox: Chrome's
+# copy of itself (the code-sign clone, made at launch) goes to a folder that sandbox closes — turned off there, as the
+# host server does for its own browser. A run started by hand keeps Chrome's defaults
+if os.environ.get('MOTION_HOST_SANDBOX') == '1':
+    COMMON = COMMON + ['--disable-features=MacAppCodeSignClone']
 
 
 def headless_shell():
@@ -671,7 +676,13 @@ def _tool_header():
     globals — send the same"""
     from urllib.parse import quote
     name = os.environ.get('MOTION_TOOL') or ('render.py' + (' ' + Path(str(ROOT)).name if ROOT else ''))
-    return {'X-Motion-Tool': quote(name, safe=' ./-_,:=')}
+    h = {'X-Motion-Tool': quote(name, safe=' ./-_,:=')}
+    # this run (a random id, the same in every worker: MOTION_RUN) and how many of its workers draw at once (MOTION_JOBS):
+    # the host server lets one run's browsers and encodes go together, up to that many, while other runs wait their turn
+    if re.fullmatch(r'[0-9a-f]{16,64}', os.environ.get('MOTION_RUN', '')):
+        h['X-Motion-Run'] = os.environ['MOTION_RUN']
+        h['X-Motion-Jobs'] = os.environ.get('MOTION_JOBS') or '1'
+    return h
 
 
 HOST_TOKEN_FILE = '.host-server-token'
@@ -737,7 +748,10 @@ class HostEncode:
     the request's body while they are drawn, the movie comes back as the answer and is written to `out`. Shaped like the
     Popen it stands in for: stdin.write / stdin.close, wait() → 0 or 1 (the reason in .err), poll(), kill(). Ending the
     upload (stdin.close) lets the host finish the file after the last whole frame; kill() cuts the connection, and the
-    host stops that ffmpeg"""
+    host stops that ffmpeg.
+    The frames go up from a thread of their own (_pump): write() hands a frame over and returns, so the next frame is
+    drawn while this one travels to the host. At most two frames wait their turn (the queue's bound: one being drawn
+    ahead of the one on its way, no pile-up of pictures in memory); close() returns once every frame has gone up"""
     def __init__(self, params, out):
         import http.client
         from urllib.parse import urlparse
@@ -749,17 +763,53 @@ class HostEncode:
             self.conn.putheader(k, v)
         self.conn.endheaders()
         self.stdin = self
-        self.write(json.dumps(params).encode('utf-8') + b'\n')
+        self.failed = None                              # the OSError that stopped the upload (the host stopped reading)
+        self.q, self.up = queue.Queue(maxsize=2), None
+        try:
+            self._send(json.dumps(params).encode('utf-8') + b'\n')
+        except OSError as e:
+            self.failed = e
+            self._raise()
+        self.up = threading.Thread(target=self._pump, daemon=True)
+        self.up.start()
+
+    def _send(self, b):
+        self.conn.send(b'%X\r\n' % len(b) + b + b'\r\n')
+
+    def _pump(self):
+        """the upload thread: sends each frame handed over, until None. After a failed send it only takes what is
+        handed over (write raises at the next frame), so a write never waits on a full queue"""
+        while True:
+            b = self.q.get()
+            if b is None:
+                return
+            if self.failed is None:
+                try:
+                    self._send(b)
+                except OSError as e:
+                    self.failed = e
+
+    def _stop_pump(self):
+        """every frame handed over has gone up (or failed); the thread has ended"""
+        if self.up is not None:
+            self.q.put(None)
+            self.up.join()
+            self.up = None
+
+    def _raise(self):
+        """the host stopped reading: it answered why (or went away)"""
+        self.code = 1
+        self.err = self._answer() or f'{type(self.failed).__name__} {self.failed}'
+        raise RuntimeError('호스트 ffmpeg: ' + self.err) from None
 
     def write(self, b):
         if not b:
             return
-        try:
-            self.conn.send(b'%X\r\n' % len(b) + b + b'\r\n')
-        except OSError as e:                            # the host stopped reading: it answered why (or went away)
-            self.code = 1
-            self.err = self._answer() or f'{type(e).__name__} {e}'
-            raise RuntimeError('호스트 ffmpeg: ' + self.err) from None
+        if self.failed is None:
+            self.q.put(b)
+        if self.failed is not None:
+            self._stop_pump()
+            self._raise()
 
     def _answer(self):
         try:
@@ -769,8 +819,12 @@ class HostEncode:
             return None
 
     def close(self):
+        """the end of the upload, once every frame handed over has gone up (an upload that failed raises its OSError)"""
         if not self.ended and self.code is None:
             self.ended = True
+            self._stop_pump()
+            if self.failed is not None:
+                raise self.failed
             self.conn.send(b'0\r\n\r\n')
 
     def wait(self):
@@ -788,7 +842,8 @@ class HostEncode:
                     ok = want is None or os.path.getsize(self.out) == int(want)
                     self.err, self.code = ('' if ok else f'영상이 덜 왔습니다 ({os.path.getsize(self.out)}/{want} 바이트)'), 0 if ok else 1
             except (OSError, http.client.HTTPException) as e:
-                self.err, self.code = f'{type(e).__name__} {e}', 1
+                # an upload the host stopped reading: its answer says why (or it went away)
+                self.err, self.code = (self._answer() if e is self.failed else None) or f'{type(e).__name__} {e}', 1
             finally:
                 self.conn.close()
         return self.code
@@ -800,10 +855,87 @@ class HostEncode:
         if self.code is None:
             self.code = -9
             try:
-                self.conn.sock and self.conn.sock.shutdown(2)
+                self.conn.sock and self.conn.sock.shutdown(2)   # (a send under way in the upload thread fails at once)
             except OSError:
                 pass
+            self._stop_pump()
             self.conn.close()
+
+
+def host_render(o):
+    """in a container: the whole run done on the host (its POST /render — scripts/host/render-job.mjs: the host server's
+    own copy of render.py, inside a sandbox), so the frames never cross to here. What it prints is shown here as it
+    comes, with the host's paths written as they are here. Ctrl+C closes the request: the host stops the run like Ctrl+C
+    in a terminal (it saves the part made so far). → its exit code, or None when the host takes no /render (an older
+    server, or its render sandbox did not pass its check): then this run draws through the host's browser, frame by
+    frame, as before"""
+    import http.client
+    from urllib.parse import urlparse
+    h = host_conf()
+    if not h['conf'].get('render'):
+        if h['conf'].get('renderWhy'):
+            say(f'호스트에서 렌더 전체를 돌리지 못해, 여기서 프레임마다 호스트 브라우저를 부릅니다 — {str(h["conf"]["renderWhy"])[:240]}')
+        return None
+    f = host_file(ROOT / 'index.html')
+    project = f['file'].rsplit('/', 1)[0] if '/' in f['file'] else ''
+    shares = [str(s.get('host', '')).rstrip('/') for s in h['conf'].get('shared') or []]
+    # the options as given, without the project (the host puts its own path first); --out as the host names it
+    args, skip, it = [], o.project, iter(sys.argv[1:])
+    for a in it:
+        if skip is not None and a == skip:
+            skip = None
+            continue
+        if a == '--out' or a.startswith('--out='):
+            v = a[len('--out='):] if a.startswith('--out=') else next(it, '')
+            r = _host_rel(Path(v).expanduser().resolve())
+            if r is None:
+                host_stop(f'--out {v}: 호스트가 공유하는 폴더 밖이라 호스트가 쓸 수 없습니다')
+            args += ['--out', shares[r['share']] + '/' + r['file']]
+            continue
+        args.append(a)
+    # the host's paths, as they are here (the remote setup's [here, there] pairs, the longest first)
+    pairs = sorted(((str(there).rstrip('/'), str(here).rstrip('/')) for here, there in h['cfg'].get('paths') or []),
+                   key=lambda p: -len(p[0]))
+
+    def here(line):
+        for there, mine in pairs:
+            if there:
+                line = line.replace(there + '/', mine + '/')
+        return line
+    u = urlparse(h['url'])
+    c = http.client.HTTPConnection(u.hostname, u.port or 80)
+    code = 1
+    try:
+        c.request('POST', '/render', body=json.dumps({'share': f['share'], 'project': project, 'args': args}).encode('utf-8'),
+                  headers={**_host_headers(), 'Content-Type': 'application/json'})
+        r = c.getresponse()
+        if r.status != 200:
+            host_stop(f'호스트가 렌더를 받지 않았습니다: {_server_msg(r.read()) or r.status}')
+        buf = b''
+        while True:
+            d = r.read1(1 << 16)
+            if not d:
+                break
+            buf += d
+            while b'\n' in buf:
+                line, buf = buf.split(b'\n', 1)
+                if line.startswith(b'\x00exit '):          # the run's exit code (render-job.mjs: its last line)
+                    try:
+                        code = int(line[len(b'\x00exit '):].strip())
+                    except ValueError:
+                        pass
+                    continue
+                print(here(line.decode('utf-8', 'replace')), flush=True)
+        if buf.strip():
+            print(here(buf.decode('utf-8', 'replace')), flush=True)
+    except KeyboardInterrupt:
+        say('멈춤을 호스트에 알렸습니다 — 호스트의 render.py가 찍던 프레임까지 파일을 닫고, 만든 데까지 저장합니다')
+        code = 130
+    except (OSError, http.client.HTTPException) as e:
+        host_stop(f'호스트 렌더가 끊겼습니다 ({type(e).__name__} {e})')
+    finally:
+        c.close()
+    return code
 
 
 def host_browser(pw):
@@ -1095,21 +1227,32 @@ def open_page(browser, base, a, b, captions, label, scale=1, size=(1920, 1080), 
     return page, errors, failed, remote, time.time() - t0
 
 
+# seek_drawn's usual frame in one call to the page: move to t; in a later task (as a separate call would see it) ask
+# whether a demo is still drawing; if not, wait two animation frames → true. A demo still drawing → false, and the
+# waiting goes on from here. (In a container every call crosses to the host's browser and back: one instead of three.)
+SEEK_DRAWN = '''async (x) => {
+  const v = window.__video;
+  v.seek(x);
+  await new Promise((r) => setTimeout(r, 0));
+  if (v.renderBusy && v.renderBusy()) return false;
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  return true;
+}'''
+
+
 def seek_drawn(page, t):
     """move to t and wait until every demo (and the agent's pages) has drawn it; then two animation frames"""
-    page.evaluate('(x) => window.__video.seek(x)', t)
-    waited = False
+    if page.evaluate(SEEK_DRAWN, t):
+        return
     for _ in range(6000):                               # up to 2 minutes for one frame
-        if not page.evaluate(BUSY):
-            break
         if stopping():
             raise Stopped()
-        waited = True
         time.sleep(0.02)
+        if not page.evaluate(BUSY):
+            break
     else:
         emit('m', f'경고: {t:.3f}초 장면이 2분을 기다려도 다 그려지지 않아 그 상태로 찍었습니다')
-    if waited:
-        page.evaluate('(x) => window.__video.seek(x)', t)
+    page.evaluate('(x) => window.__video.seek(x)', t)    # (a demo that was still drawing: the same t again)
     page.evaluate('() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))')
 
 
@@ -1293,6 +1436,17 @@ def fit(s, cols):
     return s
 
 
+# how often the progress line is printed when the output is not a terminal (a log file: every 15 s). The host server
+# asks for every second when it runs render.py for a container (scripts/host/render-job.mjs: MOTION_PROGRESS_SECONDS —
+# the user's choice: its terminal and the container show the run as it goes)
+try:
+    PLAIN_EVERY = float(os.environ.get('MOTION_PROGRESS_SECONDS') or 15)
+except ValueError:
+    PLAIN_EVERY = 15.0
+if not PLAIN_EVERY > 0:
+    PLAIN_EVERY = 15.0
+
+
 class Progress(threading.Thread):
     def __init__(self, q, total, done0):
         super().__init__(daemon=True)
@@ -1315,7 +1469,7 @@ class Progress(threading.Thread):
         if self.tty:
             cols = shutil.get_terminal_size((80, 24)).columns
             sys.stdout.write('\r\033[K' + fit(self.line(), cols - 1)); sys.stdout.flush()
-        elif force or time.time() - self.last_plain >= 15:
+        elif force or time.time() - self.last_plain >= PLAIN_EVERY:
             print(time.strftime('[%H:%M:%S]'), self.line(), flush=True); self.last_plain = time.time()
 
     def take(self, kind, v):
@@ -1970,6 +2124,7 @@ def screenshots(o, data, opts, frames, tag, what, jobs, size, outdir, own_dir=Tr
     try:
         if todo:
             gate = ctx.Semaphore(LOAD_AT_ONCE)          # (LoadTurn: the workers start and load in turns)
+            os.environ['MOTION_JOBS'] = str(min(jobs, len(todo)))   # (the workers' count, for the host server: _tool_header)
             with ctx.Pool(min(jobs, len(todo)), initializer=_init_worker, initargs=(q, None, gate), maxtasksperchild=1) as pool:
                 for _ in pool.imap_unordered(render_sheet, todo):
                     pass
@@ -2483,9 +2638,13 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
     g.add_argument('--no-font-check', dest='fontcheck', action='store_false',
                    help='렌더하면서 하는 글꼴 검사를 끔 (기본: 화면 글자는 5초마다, 캔버스 글자는 전부 —\n시스템 글꼴이 그린 글자가 있으면 경고)')
     g.add_argument('--no-venv', dest='venv', action='store_false', help='가상환경 없이 지금 파이썬으로 실행 (Playwright가 설치되어 있어야 함)')
+    g.add_argument('--no-host-render', dest='host_render', action='store_false',
+                   help='컨테이너에서: 렌더 전체를 호스트에 맡기지 않고, 여기서 프레임마다 호스트 브라우저를 불러 그림\n'
+                        '(기본: 호스트 서버가 받으면 호스트가 자기 render.py를 샌드박스 안에서 돌림 — 그림이 컨테이너를 오가지 않음)')
     g.add_argument('-h', '--help', action='help', help='이 도움말')
     o = ap.parse_args()
     os.environ['MOTION_TOOL'] = _describe_run(o.project)   # for the host server's log (_tool_header), workers included
+    os.environ['MOTION_RUN'] = os.urandom(12).hex()         # this run, for the host server's queues (_tool_header)
     global QUIET, RUN_AT
     RUN_AT = time.strftime('%Y%m%d-%H%M%S')          # (in the sheets' names)
     QUIET = o.screenshot and not o.progress
@@ -2509,6 +2668,10 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
     ROOT = find_project(o.project)                     # (before the environment, so a wrong path is said at once)
     if o.venv and not in_venv():
         bootstrap()                                    # does not return: runs this script again inside the environment
+    if IN_CONTAINER and o.host_render:                 # the whole run on the host, when it takes it (host_render)
+        code = host_render(o)
+        if code is not None:
+            sys.exit(code)
 
     art = o.art is not None
     if art:
@@ -2710,6 +2873,7 @@ screenshots/는 바뀐 것으로 치지 않음). 영상 클립이 있는 영상�
     try:
         if todo:
             gate = ctx.Semaphore(LOAD_AT_ONCE)          # (LoadTurn: the workers start and load in turns)
+            os.environ['MOTION_JOBS'] = str(min(jobs, len(todo)))   # (the workers' count, for the host server: _tool_header)
             with ctx.Pool(min(jobs, len(todo)), initializer=_init_worker, initargs=(q, halt, gate), maxtasksperchild=1) as pool:
                 try:
                     for _ in pool.imap_unordered(render_chunk, todo):

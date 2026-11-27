@@ -119,12 +119,25 @@ Nothing is written outside the user's cache unless `--system` is used.
   - **No fallback**: a tool that needs the browser or ffmpeg and finds no host server, an older one (no ffmpeg jobs),
     or another Playwright version stops and says how to start or update it (Node tools exit with 5). Nothing then
     runs on the container's CPU instead.
-  - **One at a time, first come first served** (the user's choice): browser sessions queue in arrival order and run one
-    at a time, and so do ffmpeg jobs — two queues, because an MP4 chunk streams its frames from its browser session into
-    its encode job as they are drawn, so those two run together (one queue would leave the encode waiting for its own
-    browser). A waiting request is logged (`⋯ #id waiting its turn (N ahead)`) and its tool simply waits (its connect or
-    its request stays open; no time limit). An MP4 with `--jobs 5` therefore draws its chunks one after another.
-    Blender runs one at a time too (blender.mjs).
+  - **One run at a time, first come first served; a run's own chunks together** (the user's choice): browser sessions
+    queue in arrival order, and so do ffmpeg jobs — two queues, because an MP4 chunk streams its frames from its browser
+    session into its encode job as they are drawn, so those two run together (one queue would leave the encode waiting
+    for its own browser). A run is one command of a tool: render.py sends a random id for the run from all its worker
+    processes (`X-Motion-Run`) and its worker count (`X-Motion-Jobs`), and the requests of the run going now go together,
+    up to that count — an MP4 with `--jobs 5` draws its chunks side by side, as on the Mac. Other runs, and the tools
+    that name no run (one request each), wait until the run ahead of them has nothing left going. A waiting request is
+    logged (`⋯ #id waiting its turn (N ahead)`) and its tool simply waits (its connect or its request stays open; no time
+    limit). Blender runs one at a time (blender.mjs).
+  - **render.py on the host** (`POST /render`, render-job.mjs): render.py in a container hands the whole run to the
+    host — the host server's own copy of render.py (install.mjs copies it next to the server; never the project's
+    copy), with render.py's virtual environment on the host (`~/.cache/motion-render-venv`, config.json
+    `"renderVenv"`), inside a sandbox made for the run: reads under /Users and /Volumes only the project and that
+    environment, writes only the project and the user's temporary and cache folders (not the environment), runs only
+    Python, the environment's own programs, Chrome and ffmpeg, and reaches only the loopback. Checked at every start by
+    a probe in the same sandbox (refusals, plus VideoToolbox and Chrome drawing WebGL on the GPU); `/config` says
+    `render` (and `renderWhy` when off). The output streams back with the host's paths written as the container's, the
+    frames never cross, and Ctrl+C in the container stops the host's run like Ctrl+C there. Off, or with
+    `--no-host-render`: frame by frame through the host's browser as below.
   - **Blender**: with `"blender"` in config.json the host server also runs asset scripts in a fresh Blender, always
     inside a very conservative sandbox (blender-mcp.md §10b); the sandbox is checked at the server's start and Blender
     jobs stay off unless it holds. Installing Blender on the Mac for it (no MCP add-on there) and measuring what its sandbox needs for the GPU
