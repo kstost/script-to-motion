@@ -38,7 +38,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { hostBrowser, GL_PROBE } from './lib/browser.mjs';
+import { hostBrowser, macGpuBrowser, GL_PROBE } from './lib/browser.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let chromium;
@@ -85,11 +85,13 @@ function browserConfig() {
   return null;
 }
 // in a container the host's GPU browser (the page opened from the host's own copy of the files; it stops when the host
-// can't draw it — never the browser here); outside a container the browser here
+// can't draw it — never the browser here); outside a container the browser here — on a Mac Google Chrome on the GPU
 let hostIndex = null;
 async function launch() {
   const h = await hostBrowser(indexHtml, chromium);
   if (h) { hostIndex = fileURLToPath(h.url); return h.browser; }
+  const gpu = await macGpuBrowser(chromium);           // a Mac: Google Chrome on the GPU (lib/browser.mjs)
+  if (gpu) return gpu;
   const cfg = browserConfig();
   const env = { ...process.env };
   const libs = cfg ? cfg.libDirs || [] : [];

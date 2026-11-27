@@ -145,12 +145,34 @@ export const TOOL_HEADER = (() => {
   }
   return { 'x-motion-tool': encodeURIComponent(words.join(' ')) };
 })();
+/** a Mac's GPU drawing (Metal) and drawing that never slows down — the flags of the host server's browser and render.py */
+const GPU_MAC = ['--use-angle=metal', '--enable-gpu-rasterization', '--ignore-gpu-blocklist', '--enable-zero-copy'];
+const COMMON_ARGS = ['--disable-gpu-vsync', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+  '--disable-backgrounding-occluded-windows', '--autoplay-policy=no-user-gesture-required', '--allow-file-access-from-files'];
 export const GL_PROBE = () => {
   const g = document.createElement('canvas').getContext('webgl2');
   if (!g) return 'no WebGL2';
   const x = g.getExtension('WEBGL_debug_renderer_info');
   return String(x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER));
 };
+
+/** on a Mac: Google Chrome drawing on the GPU (Metal), with the flags the host server's browser and render.py use — or
+ *  null (not a Mac, no Google Chrome, or it draws WebGL on the CPU), and the tool takes the browser setup_browser.mjs
+ *  saved, launched without them: that one draws WebGL on the CPU (snapshot.mjs took 35 s at 431% CPU for ten moments
+ *  of a 3D-heavy video run on the Mac, 2.8 s from a container through the host server's GPU Chrome) */
+export async function macGpuBrowser(chromium) {
+  if (process.platform !== 'darwin') return null;
+  let b = null;
+  try {
+    b = await chromium.launch({ channel: 'chrome', args: [...GPU_MAC, ...COMMON_ARGS] });
+    const p = await b.newPage();
+    const gl = await p.evaluate(GL_PROBE).catch(() => '');
+    await p.close();
+    if (gl && !/swiftshader|no WebGL2/i.test(gl)) return b;
+  } catch { /* no Google Chrome here */ }
+  if (b) await b.close().catch(() => {});
+  return null;
+}
 
 /** a browser for the page `file` (a project's index.html, or any page in a shared folder): in a container the host's
  *  GPU browser (browser.__host = { url, cfg }; it stops when the host can't), outside one the browser here */
@@ -167,6 +189,8 @@ export async function launch(file = null) {
     h.browser.__host = { url: h.url, cfg: h.cfg };
     return guard(h.browser);
   }
+  const gpu = await macGpuBrowser(chromium);
+  if (gpu) return guard(gpu);
   let cfg = null;
   try {
     const c = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.cache', 'motion-video-deps', 'browser.json'), 'utf8'));
