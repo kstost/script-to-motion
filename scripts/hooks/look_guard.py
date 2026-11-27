@@ -8,8 +8,9 @@ hook blocks the other ways an agent has looked before:
         folder or carries render.py's sheet name) when it belongs to a video project, the skill's own folder, or a
         temp / scratch folder — the places where probe screenshots, preview images and frame grabs end up.
         Allowed: sheets, the Cycles previews a `blender_mcp.mjs run` writes into `screenshots/blender/` (the model
-        before export — SKILL.md's one exception), the user's own files (assets/user/), and images anywhere else (a file
-        of the user's that has nothing to do with a video project).
+        before export), the user's own files (assets/user/), an image the user gave (a screenshot, a capture, a photo)
+        downloaded or copied into a `user-images` folder outside a video project (SKILL.md → "The other images you may
+        open"), and images anywhere else (a file of the user's that has nothing to do with a video project).
   Bash / Write / Edit  text that takes a picture outside render.py: `.screenshot(`, `captureScreenshot`,
         `startScreencast`, `html2canvas`, a browser binary run with `--screenshot`, ffmpeg writing image files.
         Allowed: reading code (grep / rg / git grep|diff|log|show), editing files inside the skill itself, and an ffmpeg
@@ -70,8 +71,9 @@ def how(project):
             'detail (--res 1080p|4k, --crop X,Y,W,H in stage px), a frame that depends on the seek path (--at T --via SEC: '
             'both captures and the differing pixels marked), one illustration module (--art NAME --viewbox "X Y W H" --at …), '
             'a clip, a recording or a rendered MP4 (render.py <video file> --screenshot, with --at T, --res 1080p or --crop X,Y,W,H '
-            'in its own pixels for detail — never an ffmpeg frame grab). Then open only the sheet paths it prints. If the user explicitly asked '
-            'for this exact file, say the script-to-motion guard blocks it and ask them to open it themselves.')
+            'in its own pixels for detail — never an ffmpeg frame grab). Then open only the sheet paths it prints. An image file the user '
+            'gave you (a screenshot, a capture, a photo) is opened directly: copy or download it into its own new folder under '
+            '<tmp>/user-images/ and Read it there.')
 
 
 def deny(msg):
@@ -100,6 +102,8 @@ def main():
         if 'assets' in parts and 'user' in parts[parts.index('assets') + 1:parts.index('assets') + 2]:
             return                                                         # the user's own files
         proj, skill = project_of(p), skill_root(p)
+        if 'user-images' in parts and not proj and not skill:                # an image the user gave, opened directly
+            return
         if proj or skill or scratch(p):
             where = f'inside the video project {proj}' if proj else ('inside the skill folder' if skill else 'in a temp/scratch folder')
             deny(f'script-to-motion blocked Read of {p.name} ({where}): it is not a render.py sheet. ' + how(proj or project_of(cwd / 'x')))

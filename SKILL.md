@@ -154,7 +154,9 @@ It plays offline from `file://` — no server, no CDN.
     and exit; three to five moments across a transition (its start, the middle, the frame where the move lands, one
     just after) — or a range sheet when you need the motion itself: a move frame by frame (`--gapframe 1–3`), a
     chapter or the whole video at a glance. How far: the bullet above.
-  - A clip the user gave you is looked at the same way: `render.py <clip file> --screenshot`.
+  - A clip the user gave you is looked at the same way: `render.py <clip file> --screenshot`. An image file the user
+    gives you (a screenshot, a capture) you open directly with your image-viewing tool (below, **The other images you
+    may open**).
   - It is the only way you look at the picture — absolute, every situation, every agent (next section).
   - The player's **A** key copies such a command for the moment on screen (a ±1 s stretch); **W** copies the command
     for exactly that moment (`--at T`). When the user pastes either, they are asking you to look.
@@ -221,10 +223,18 @@ when the copy differs). An unknown option is never a reason to look another way.
 - open an image that no render.py --screenshot run printed: probe PNGs, preview folders, `.snapshots/` leftovers, diff
   images you made.
 
-**The one other image you may open:** a Cycles preview of a Blender asset that your own `blender_mcp.mjs run` wrote
-into `<dir>/screenshots/blender/` (the run prints and records it). It shows the model before export, not the video:
-use it to judge shape, materials and proportions while the asset is built (blender-mcp.md §7). How the asset looks
-in the video is judged only on render.py sheets, as everything else.
+**The other images you may open:**
+- **An image file the user gives you** — a screenshot or capture of the video, a photo, a reference picture; attached,
+  as a path or as a link — you open directly with your own image-viewing tool (Read). It is the user's picture, not one
+  you made, and render.py makes sheets from video files only. A link or a path inside a project: download or copy it into
+  its own new, empty folder under `<tmp>/user-images/` (e.g. `/tmp/user-images/<time>/<name>.jpg`) and open it there (the
+  guard lets images in a `user-images` folder outside a project through). Never answer "I can't see it" about such a
+  file. To act on it, find the moment it shows (the user's note, its caption and cue, or ask for the player's **S** /
+  **W** line) and look at that moment on render.py sheets before and after your fix, as always.
+- A Cycles preview of a Blender asset that your own `blender_mcp.mjs run` wrote into `<dir>/screenshots/blender/` (the
+  run prints and records it). It shows the model before export, not the video: use it to judge shape, materials and
+  proportions while the asset is built (blender-mcp.md §7). How the asset looks in the video is judged only on
+  render.py sheets, as everything else.
 
 The skill's other tools measure and write no picture: `snapshot.mjs` (layout warnings, `--seekcheck`, `--safezone`),
 `preview_art.mjs` (a module's determinism and console errors). Each prints
@@ -1025,8 +1035,8 @@ node $S/blender_mcp.mjs stop
 - **Agents building assets at the same time: one Blender each, on its own `--port`** (on every command), with its
   own call log and asset names; `status --port N` before the first `run`, because a script's `reset_scene()` wipes
   whatever Blender it reaches.
-- Judge a model on Cycles previews your own `run` wrote to `<dir>/screenshots/blender/` (the one exception in
-  **Looking at the picture**; `run` records them), then in the video on `--at` sheets.
+- Judge a model on Cycles previews your own `run` wrote to `<dir>/screenshots/blender/` (one of **The other images
+  you may open** in **Looking at the picture**; `run` records them), then in the video on `--at` sheets.
 - Parts the scene code places many times (crowns, facade modules, props) go into **one kit GLB** of named,
   unit-sized parts with pivots at their attach points; a room the camera enters is a **set** with marker empties for
   its lights and cameras and corner empties on a screen that shows DOM content (blender-mcp.md §8b, threejs-3d.md §5b).

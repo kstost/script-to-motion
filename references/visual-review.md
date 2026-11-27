@@ -14,7 +14,8 @@ what ends up in the video file. This is the loop that turns "it should look righ
 > - **When the user asks you to look** (or pastes the player's **A** or **W** command), run it and open the sheets.
 >
 > **render.py --screenshot is the only way you look at the picture — absolute** (SKILL.md → Looking at the picture;
-> the one other image you may open is a Blender asset's Cycles preview from your own run, in `screenshots/blender/`).
+> the other images you may open are an image file the user gives you — a screenshot, a capture — and a Blender asset's
+> Cycles preview from your own run, in `screenshots/blender/`).
 > No screenshot code of your own, no ffmpeg frame grabs, no image any other tool left behind. `snapshot.mjs` and
 > `preview_art.mjs` measure and write no picture (§4); every finding they print comes with the render.py command that
 > shows it.
@@ -210,7 +211,9 @@ given, and every sheet's name holds its run time, so later runs never overwrite 
 ## 7. Footage: looking at the user's clips
 
 render.py makes the same sheets from a video file, so you can see what a clip the user gave you contains: where the
-action is, when the result appears, where the button is, how long the waiting lasts.
+action is, when the result appears, where the button is, how long the waiting lasts. An image file the user gives you (a
+screenshot, a capture, a photo) needs no sheet: open it directly with your image-viewing tool (SKILL.md → **The other
+images you may open**).
 
 ```bash
 python3 <dir>/render.py <dir>/media/master/<file>.mp4 --screenshot --at 2,9,15,22 --out <dir>/screenshots/clips/<key>

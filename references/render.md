@@ -60,8 +60,9 @@ the host server it stops and says how to start it. README 「MP4로 굽기」 ha
 
 ## 3. Contact sheets (`--screenshot`)
 Every `--gapframe`-th frame of the range (or every `--at` time) is captured at **480p** (or `--res`, `--crop`) and laid
-out on a grid, one image per sheet. **It is the only way the picture is looked at** (SKILL.md → Looking at the picture; the one other image an agent may
-open is a Cycles preview of a Blender asset its own run wrote into `screenshots/blender/`):
+out on a grid, one image per sheet. **It is the only way the picture is looked at** (SKILL.md → Looking at the picture; the other images an agent may
+open are an image file the user gives it — a screenshot, a capture — and a Cycles preview of a Blender asset its own run
+wrote into `screenshots/blender/`):
 every need has an option below, so nothing else ever takes or opens a picture. The user's
 guide (Korean, step by step, recipes, troubleshooting) is `docs/screenshot.md` — point the user there.
 

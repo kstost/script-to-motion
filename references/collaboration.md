@@ -21,7 +21,8 @@ every other reference is applied.
    **Work you do on your own is different.** This is the first build, an improvement you decide on, or a redesign you
    carry out. Look at it with `render.py --screenshot` and keep improving until it is right (references/visual-review.md).
    render.py sheets are the one way you look at the picture, including a clip the user gave you
-   (`render.py <clip> --screenshot`). When the user asks you to look, or pastes the player's A command, run it and open
+   (`render.py <clip> --screenshot`). An image file the user gives you (a screenshot or capture, attached, as a path or a
+   link) you open directly with your image-viewing tool (SKILL.md → **The other images you may open**). When the user asks you to look, or pastes the player's A command, run it and open
    the sheets. Name fixes by the frame · time · cue under each tile.
 4. **The user makes the MP4.** Deliver the HTML project. The user screen-records it or runs the project's `render.py`
    (frame by frame, README 「MP4로 굽기」, references/render.md). Don't render MP4s yourself unless asked (contact sheets with
