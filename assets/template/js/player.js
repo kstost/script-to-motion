@@ -554,17 +554,43 @@
       }
       return out;
     }
+    // When a caption line starts: the share of the cue's characters before it, mapped to time through the phrase times the
+    // agent read off the take (js/sync.js, script.json "at") — the cue's start, each measured phrase, its end — so a line
+    // follows the voice where the take speeds up or pauses, instead of the even split by characters alone (which ran up to
+    // a second late after a long comma pause). Between measured phrases, and in a cue without any, the time is shared by
+    // characters as before. A phrase that occurs twice in the text is no anchor (its time could be either one).
+    function timeMap(c, total) {
+      const text = c.text || '', m = SYNC[c.id];
+      const pts = [[0, 0]];
+      if (m && c.take && m.take === c.take && Math.abs(m.d - c.duration) < 0.01 && m.phrases && typeof m.phrases === 'object') {
+        for (const [ph, s] of Object.entries(m.phrases)) {
+          const i = text.indexOf(ph);
+          if (i >= 0 && text.lastIndexOf(ph) === i && s > 0 && s < c.duration) pts.push([weightOf(text.slice(0, i)), s]);
+        }
+      }
+      pts.push([total, c.duration]);
+      pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      const mono = [pts[0]];                              // a rising map: a point out of order with its neighbours is dropped
+      for (const p of pts.slice(1)) if (p[1] >= mono[mono.length - 1][1]) mono.push(p);
+      return (w) => {
+        for (let i = 1; i < mono.length; i++) {
+          if (w <= mono[i][0]) { const a = mono[i - 1], b = mono[i]; return a[1] + (b[0] > a[0] ? (w - a[0]) / (b[0] - a[0]) : 0) * (b[1] - a[1]); }
+        }
+        return c.duration;
+      };
+    }
     function buildPlan() {
       plan = [];
       for (const c of DATA.cues) {
         const segs = Array.isArray(c.captions) && c.captions.length ? c.captions.flatMap(toLines) : toLines(c.text);
         const ws = segs.map((s) => Math.max(1, weightOf(s)));
         const total = ws.reduce((a, b) => a + b, 0) || 1;
+        const tm = timeMap(c, total);
         let acc = 0;
         segs.forEach((text, i) => {
-          const start = c.start + (c.duration * acc) / total;
+          const start = c.start + tm(acc);
           acc += ws[i];
-          plan.push({ start, end: i === segs.length - 1 ? c.end : c.start + (c.duration * acc) / total, text, cue: c.id });
+          plan.push({ start, end: i === segs.length - 1 ? c.end : c.start + tm(acc), text, cue: c.id });
         });
       }
     }

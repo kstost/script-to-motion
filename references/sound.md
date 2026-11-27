@@ -120,6 +120,11 @@ script.json sets. An `at` belongs to its take, like a cut: after a re-take sync.
 take and set it again. A changed cut needs `tts.mjs` then `sync.mjs` (the times stay: they are on the take's own clock).
 Placeholder cues have no take; their `when()` keeps the estimate until they are recorded.
 
+The same phrase times also place the **captions**: the player starts each caption line at its share of the cue's
+characters mapped through the cue's measured phrases (player-api.md, Captions). After recording, read the phrase that
+begins each clause of a long cue (after a comma or a full stop) and one inside any clause longer than a caption line,
+and set them in `at` with the scene anchors — a phrase that occurs twice in the cue is no anchor.
+
 ## 3. Gaps, chapter windows and re-timing
 
 - Defaults (`new_project.mjs`, `tts.mjs`): `leadIn` 0.3 s, `gap` 0.25 s between lines, `tail` 1.5 s — the end hold,

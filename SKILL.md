@@ -846,7 +846,8 @@ script.json. Every take is kept exactly as Fish Audio returned it, its edges inc
 **After-recording pass.** Once the takes are recorded, the cues move to the takes' real lengths and the scenes follow
 their labels. Then:
 1. Read every new take (`wave.mjs <dir> --unreviewed`), set each one's `cut` (edges included; `"ranges": []` when nothing
-   goes) and the `at` times of the phrases `when()` uses, then `tts.mjs`, `sync.mjs`, `check.mjs`, `smoke.mjs` (re-anchor
+   goes) and the `at` times of the phrases `when()` uses and of those that place the captions (each clause's first
+   phrase in a long cue — references/sound.md §2), then `tts.mjs`, `sync.mjs`, `check.mjs`, `smoke.mjs` (re-anchor
    any `when()` phrase it reports), then read the whole sound with `wave.mjs` and fix every dead air you find
    (references/sound.md §1: a `cut`, or `gapAfter`).
 2. Tell the user the new length and which takes to listen to first.

@@ -368,7 +368,12 @@ tl.to('#s09 .warn', { x: 12, ease: 'shake', duration: 0.6 }, 'c09');
   hiding the loading screen itself and treating the page as never busy.
 - **Captions are always one line.** The player cuts each cue into segments that fit (measured with the
   real caption font), breaking after `, . ? ! …` first and never inside a word, and shows each segment for
-  its share of the spoken cue. Defaults (the user's choice): **Noto Sans KR Bold**, 60px (readable on a phone too; a longer
+  its share of the spoken cue — measured where it can be: a segment starts at its share of the cue's characters, mapped
+  to time through the cue's phrase times (script.json `at`, js/sync.js — the cue's start, each measured phrase that occurs
+  once in the text, its end), so a line follows the voice where the take pauses or speeds up; between measured phrases,
+  and in a cue without any, the split is by characters (up to a second off after a long comma pause). For captions on
+  the voice, read the phrase that begins each clause of a long cue (after `, .`) and, in a clause longer than one
+  caption line, one inside it (references/sound.md §2). Defaults (the user's choice): **Noto Sans KR Bold**, 60px (readable on a phone too; a longer
   cue simply becomes more segments), on by default (C toggles and is remembered), placed as low
   as possible — 20px above the bottom edge. The font is installed into every project by new_project.mjs (`fonts/noto-sans-kr/`, SIL OFL 1.1,
   unicode-range subsets) and the player preloads the glyphs of every caption before measuring.
