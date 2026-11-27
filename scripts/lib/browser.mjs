@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -117,11 +118,17 @@ export function hostToken(cfg) {
   }
   return null;
 }
+/** this run, for the host server's queues (host-server.mjs): a random id for this process, carried by every request
+ *  of the tool, and how many of its requests it makes at once — the host lets one run's requests go together, up to
+ *  that many, while other runs wait their turn. 1 unless the tool says more: pool() says its size */
+const RUN_ID = crypto.randomBytes(12).toString('hex');
+let RUN_JOBS = 1;
+export function runJobs(n) { if (Number.isInteger(n) && n > RUN_JOBS) RUN_JOBS = n; }
 /** the headers of every request to the host server: its Host check takes only a loopback name (`localhost` always
- *  passes, whatever address this machine reaches the host by), the tool's name for its log, and the token */
+ *  passes, whatever address this machine reaches the host by), the tool's name for its log, this run, and the token */
 export function hostHeaders(cfg) {
   const t = hostToken(cfg);
-  return { host: 'localhost', ...TOOL_HEADER, ...(t ? { 'x-host-token': t } : {}) };
+  return { host: 'localhost', ...TOOL_HEADER, 'x-motion-run': RUN_ID, 'x-motion-jobs': String(RUN_JOBS), ...(t ? { 'x-host-token': t } : {}) };
 }
 /** connect to the host's browser server (host-server.mjs /pw) */
 export async function connectHost(cfg, chromium) {
@@ -246,6 +253,7 @@ export function run(cmd, args) {
 }
 
 export async function pool(items, n, fn) {
+  runJobs(Math.min(n, items.length));                // (the host server lets this many of this run's requests go at once)
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) await fn(items[next++]); }));
 }
