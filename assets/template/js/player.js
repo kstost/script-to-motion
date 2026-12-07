@@ -23,9 +23,10 @@
   const lang = (DATA && DATA.lang) || document.documentElement.lang || 'ko';
   const TXT = {
     ko: { loading: '불러오는 중…', play: '재생', dropLabel: '프레임 드랍', normal: '보통', copied: '복사됨', copyFailed: '복사하지 못했어요',
-          shotCopied: '스크린샷 명령 복사됨', atCopied: '이 순간(--at) 스크린샷 명령 복사됨' },
+          shotCopied: '스크린샷 명령 복사됨', atCopied: '이 순간(--at) 스크린샷 명령 복사됨', scriptCopied: '전체 대본 복사됨' },
     en: { loading: 'Loading…', play: 'Play', dropLabel: 'Frame drop', normal: 'normal', copied: 'Copied', copyFailed: 'Could not copy',
-          shotCopied: 'Screenshot command copied', atCopied: 'Screenshot command for this moment (--at) copied' },
+          shotCopied: 'Screenshot command copied', atCopied: 'Screenshot command for this moment (--at) copied',
+          scriptCopied: 'Whole script copied' },
   }[lang.startsWith('ko') ? 'ko' : 'en'];
 
   // ---------- state ----------
@@ -805,6 +806,12 @@
       // W: the render.py command for exactly this moment (--at): one tile, the cheapest look; pasted like A's command
       const cmd = `--screenshot --at ${t.toFixed(2)} --jobs 1 (check it with render.py from the script-to-motion skill)`;
       copyText(cmd).then((ok) => toast(ok ? TXT.atCopied + ' · ' + clockText(t) : TXT.copyFailed, 1400));
+    }
+    else if (is('KeyT', 't', 'T')) {
+      // T: the whole script as plain text — each cue's displayed text on its own line, nothing else (no times, ids,
+      // chapter titles), the same as script.txt
+      const text = DATA.cues.map((c) => String(c.text || '').trim()).filter(Boolean).join('\n');
+      copyText(text).then((ok) => toast(ok ? `${TXT.scriptCopied} · ${DATA.cues.length}` : TXT.copyFailed, 1400));
     }
     else if (is('KeyD', 'd', 'D')) ui.toggleDebug();
   });

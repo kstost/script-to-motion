@@ -350,6 +350,8 @@ tl.to('#s09 .warn', { x: 12, ease: 'shake', duration: 0.6 }, 'c09');
 - **S — review notes.** S copies `0:55.12 / 9:13.99 [op05] 대사…` (time, cue id, line) to the clipboard. The user
   pastes it above a note ("[op05] 여기 화면이 …"), so every piece of feedback arrives with its exact moment — answer
   with the same time and cue id.
+- **T — the whole script.** T copies every cue's displayed text, one per line, with nothing else (no times, cue ids or
+  chapter titles) — the same as `script.txt`.
 - **Resume.** Reloading the page goes back to where it was — the way to review a change: edit, reload, and after the
   loading bar it plays on from the same moment. `?t=` overrides it; automated browsers never use it.
 - **Debug scrubbing.** With the debug bar on (D), moving the mouse left/right **while holding Shift** scrubs without
