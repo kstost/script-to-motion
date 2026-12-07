@@ -808,7 +808,10 @@
       };
       const timer = setTimeout(() => done('none'), 8000);
       v.addEventListener('loadedmetadata', () => {
-        if (Math.abs(v.duration - duration) > 1) return done('old');
+        // the MP4 render.py films is DATA.duration long; the player's own duration can run past it (tweens that end
+        // after the last cue), so the copy is compared with what render.py renders
+        const filmed = (DATA && DATA.duration) || duration;
+        if (!(Math.abs(v.duration - filmed) <= 1)) return done('old');
         STREAM.el = v; STREAM.url = url; STREAM.dur = v.duration; STREAM.ok = true;
         v.defaultPlaybackRate = rate; v.playbackRate = rate;
         v.addEventListener('error', () => { STREAM.ok = false; if (STREAM.on) { toast(TXT.streamFail, 1600); toggleStream(); } });
