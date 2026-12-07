@@ -43,7 +43,8 @@ node "$HOME/Library/Application Support/script-to-motion/host/host-server.mjs"
 | 컨테이너를 새로 만들었을 때 | 컨테이너에서 한 번: `node <스킬>/scripts/setup_browser.mjs --remote ws://host.docker.internal:47801/pw` |
 | 서버 시작 줄에 `blender: off — … measure again`이 나올 때 | Blender 측정 → 서버 다시 켜기 |
 
-`<스킬>`은 이 Mac에서 `/Users/kst/VMIMGS/vmware_ubuntu_shared/script-to-motion`입니다.
+`<스킬>`은 컨테이너 안의 스킬 폴더입니다(예: `/shared/script-to-motion` 또는 `~/.claude/skills/script-to-motion`). Mac에서는
+`<Mac 공유 폴더>/script-to-motion`이며, `<Mac 공유 폴더>`는 Docker가 컨테이너에 연결해 둔 Mac 폴더로 사람마다 다릅니다.
 
 ## Blender 측정
 

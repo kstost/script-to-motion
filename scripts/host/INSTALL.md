@@ -14,8 +14,10 @@
 |---|---|
 | Mac | 호스트 서버(`host-server.mjs`). Google Chrome, ffmpeg, Blender를 대신 실행합니다 |
 | 컨테이너 | 스킬의 도구들(`snapshot.mjs`, `render.py`, `tts.mjs`, `blender_mcp.mjs` 등). 브라우저, ffmpeg, Blender가 필요하면 호스트 서버에 요청합니다 |
-| 공유 폴더 | Mac의 `/Users/kst/VMIMGS/vmware_ubuntu_shared`가 컨테이너의 `/shared`입니다. 영상 프로젝트와 스킬이 여기 있습니다 |
+| 공유 폴더 | Docker가 컨테이너에 연결해 둔 Mac 폴더입니다(이 문서에서는 `<Mac 공유 폴더>`, 컨테이너 쪽은 예를 들어 `/shared`). 영상 프로젝트와 스킬이 여기 있습니다 |
 
+- `<Mac 공유 폴더>`는 사람마다 다릅니다. Docker Desktop의 Settings → Resources → File sharing, 또는 컨테이너를 만든 명령의
+  `-v <Mac 폴더>:<컨테이너 폴더>`에서 확인하고, 이 문서의 명령과 설정에 그 경로를 넣습니다.
 - 컨테이너는 `host.docker.internal:47801`로 호스트 서버에 접속합니다.
 - 호스트 서버는 Mac 자신(loopback)에서만 접속을 받습니다. 다른 컴퓨터에서는 접속할 수 없습니다.
 - 호스트 서버가 꺼져 있으면 컨테이너의 도구들은 컨테이너에서 대신 실행하지 않습니다. 멈추고 켜는 방법을 알려 줍니다.
@@ -35,7 +37,7 @@
 ### 3-1. Mac: 호스트 서버 설치
 
 ```bash
-cd /Users/kst/VMIMGS/vmware_ubuntu_shared/script-to-motion/scripts/host
+cd "<Mac 공유 폴더>/script-to-motion/scripts/host"
 node install.mjs
 ```
 
@@ -54,7 +56,7 @@ node install.mjs
 
 ```json
 {
-  "shared": ["/Users/kst/VMIMGS/vmware_ubuntu_shared"],
+  "shared": ["<Mac 공유 폴더>"],
   "port": 47801,
   "ffmpeg": "/opt/homebrew/bin/ffmpeg",
   "blender": "/Applications/Blender.app/Contents/MacOS/Blender"
@@ -63,7 +65,7 @@ node install.mjs
 
 | 항목 | 뜻 |
 |---|---|
-| `shared` | Docker가 컨테이너에 연결한 Mac 폴더들 |
+| `shared` | Docker가 컨테이너에 연결한 Mac 폴더들(`<Mac 공유 폴더>`를 실제 경로로 바꿔 적습니다) |
 | `port` | 서버 포트. 컨테이너 쪽 명령의 포트와 같아야 합니다 |
 | `ffmpeg` | (선택) ffmpeg 경로. 없으면 PATH에서 찾습니다. 로그인 항목 등 PATH가 다른 방식으로 켤 때는 적어 두는 게 안전합니다 |
 | `blender` | (선택) Blender 실행 파일 경로. 없으면 Blender 작업은 꺼집니다 |
@@ -86,7 +88,7 @@ node "$HOME/Library/Application Support/script-to-motion/host/host-server.mjs"
 
 ```
 host server: ws://127.0.0.1:47801/pw · playwright-core 1.64.1 · every request needs this start's token
-  shared: /Users/kst/VMIMGS/vmware_ubuntu_shared
+  shared: <Mac 공유 폴더>
   browser: /Applications/Google Chrome.app · sandbox checked and holding (closed: …) · Chrome's own sandbox on · WebGL ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, …)
   ffmpeg: /opt/homebrew/Cellar/ffmpeg/9.0.2/bin/ffmpeg · encoders: h264_videotoolbox, hevc_videotoolbox, …
   blender: 5.1.2 · sandbox checked and holding · GPU (Metal: Apple M3 Pro …) · 6 measured grant(s) …
@@ -163,8 +165,8 @@ node <스킬>/scripts/setup_browser.mjs --remote ws://host.docker.internal:47801
 ```
 
 - `<스킬>`: 컨테이너 안의 스킬 폴더(`/shared/script-to-motion`, 또는 설치된 `~/.claude/skills/script-to-motion`).
-- 서버가 알려 준 공유 폴더와 컨테이너 폴더를 토큰 파일로 짝지어 기록합니다(`/shared` = Mac의
-  `/Users/kst/VMIMGS/vmware_ubuntu_shared`).
+- 서버가 알려 준 공유 폴더와 컨테이너 폴더를 토큰 파일로 짝지어 기록합니다(예: 컨테이너의 `/shared` = Mac의
+  `<Mac 공유 폴더>`).
 - Mac의 Chrome이 GPU로 그리는지(`ANGLE Metal Renderer`)도 확인합니다.
 - 기록 위치: `~/.cache/motion-video-deps/remote-browser.json`. 지우려면 `--remote off`.
 - `render.py`는 처음 실행할 때 자기 Python 환경을 스스로 만듭니다. 따로 설치할 것은 없습니다.
@@ -202,7 +204,7 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
   17:42:05  browser ▶ #3 connected  [render.py ai-lang-rank --screenshot --at 98.1,101.5,166.7 --out after-fix]
   17:42:12  browser ■ #3 closed · 7.6 s · sent 310 kB, received 24.5 MB  [render.py ai-lang-rank --screenshot --at 98.1,101.5,166.7 --out after-fix]
   17:43:10  ffmpeg  … #6 encode-video — 41% (492/1200 frames) · 0:32 · 15.8 fps · about 0:45 left  [render.py ai-lang-rank --fast --jobs 5]
-  17:44:01  result  ✓ /Users/kst/VMIMGS/vmware_ubuntu_shared/langkind/ai-lang-rank/movie_20261126-174936_1080p.mp4 (31.2 MB)  [render.py ai-lang-rank --fast --jobs 5]
+  17:44:01  result  ✓ <Mac 공유 폴더>/langkind/ai-lang-rank/movie_20261126-174936_1080p.mp4 (31.2 MB)  [render.py ai-lang-rank --fast --jobs 5]
   17:44:07  ffmpeg  ▶ #4 decode-audio langkind/ai-lang-rank/audio/narration.wav  [render.py ai-lang-rank --fast --jobs 5]
   17:44:08  ffmpeg  ✓ #4 decode-audio langkind/ai-lang-rank/audio/narration.wav — ok · 1.2 s  [render.py ai-lang-rank --fast --jobs 5]
   17:45:02  blender ✓ #5 langkind/ai-lang-rank/assets3d/lamp.py — ok · GPU · 5.2 s  [blender_mcp.mjs run lamp.py]
@@ -264,7 +266,7 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
 
 | 무엇 | 위치 (Mac) |
 |---|---|
-| 스킬 원본의 서버 코드 | `/Users/kst/VMIMGS/vmware_ubuntu_shared/script-to-motion/scripts/host` |
+| 스킬 원본의 서버 코드 | `<Mac 공유 폴더>/script-to-motion/scripts/host` |
 | 설치본(실제로 켜는 것) | `~/Library/Application Support/script-to-motion/host` |
 | 설정 | 설치본의 `config.json` |
 | Blender 측정 결과 | 설치본의 `blender-grants.json` |
