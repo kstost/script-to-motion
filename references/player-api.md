@@ -352,6 +352,12 @@ tl.to('#s09 .warn', { x: 12, ease: 'shake', duration: 0.6 }, 'c09');
   with the same time and cue id.
 - **T — the whole script.** T copies every cue's displayed text, one per line, with nothing else (no times, cue ids or
   chapter titles) — the same as `script.txt`.
+- **Y — the streaming copy.** Toggles between the page and a low-bitrate copy of the rendered MP4, where one is served:
+  `/watch/<first path segment>/stream.mp4` (the tailnet-serve skill makes it), or `?stream=<url>`. Only a copy with this
+  video's length (±1 s) is used, so a copy of an older render is refused with a toast. While it is on, the copy's
+  `<video>` is the clock instead of the narration, every key works on it (Space, arrows, `,`/`.`, speed, R, S, A, W, T,
+  D), the stage is not drawn and the page's own clips are paused; its picture carries the captions, so the player's own
+  are hidden. Y again goes back at the same moment.
 - **Resume.** Reloading the page goes back to where it was — the way to review a change: edit, reload, and after the
   loading bar it plays on from the same moment. `?t=` overrides it; automated browsers never use it.
 - **Debug scrubbing.** With the debug bar on (D), moving the mouse left/right **while holding Shift** scrubs without

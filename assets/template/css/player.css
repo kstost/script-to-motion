@@ -166,3 +166,9 @@ body.vp-ended:not(.vp-cursor) {
 /* ---------- frame-by-frame render (?render): only the stage ---------- */
 body.vp-render .vp-start, body.vp-render .vp-debug, body.vp-render .vp-rate, body.vp-render .vp-fc { display: none !important; }
 body.vp-render { cursor: none; }
+
+/* Y: the low-bitrate streaming copy over the page (its picture already carries the captions) */
+.vp-stream { display: none; }
+body.vp-streaming .vp-stream { display: block; position: fixed; inset: 0; width: 100%; height: 100%; z-index: 50;
+  object-fit: contain; background: #000; }
+body.vp-streaming .vp-captions { display: none; }

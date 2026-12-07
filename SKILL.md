@@ -1156,7 +1156,8 @@ Reply in the user's language with:
 - keys: Space play/pause · ←/→ ±0.5 s (Shift ±5 s) · Shift+> / Shift+< speed (0.25–3×, for review only) · R restart at 1× ·
   C captions · **S copies the time, cue id and line** (paste it above a review note) · A / W copy the render.py command for a ±1 s
   stretch / for exactly this moment (`--at`) · T copies the whole script as plain text (each cue's line, no times or
-  ids) · D debug bar (mouse scrubbing).
+  ids) · Y switches between the page and the low-bitrate streaming copy of its rendered MP4 (only where tailnet-serve
+  serves one of this video's length: /watch/<site>/stream.mp4; every key works on it) · D debug bar (mouse scrubbing).
   A reload resumes where it was. Captions (on by default; C toggles and is remembered) are Noto Sans KR Bold, one line
   at a time, at the very bottom with a 20px margin.
   If the design has UI along the bottom, keep captions clear of it with `--caption-max`/`--caption-bottom`

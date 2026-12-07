@@ -23,10 +23,14 @@
   const lang = (DATA && DATA.lang) || document.documentElement.lang || 'ko';
   const TXT = {
     ko: { loading: '불러오는 중…', play: '재생', dropLabel: '프레임 드랍', normal: '보통', copied: '복사됨', copyFailed: '복사하지 못했어요',
-          shotCopied: '스크린샷 명령 복사됨', atCopied: '이 순간(--at) 스크린샷 명령 복사됨', scriptCopied: '전체 대본 복사됨' },
+          shotCopied: '스크린샷 명령 복사됨', atCopied: '이 순간(--at) 스크린샷 명령 복사됨', scriptCopied: '전체 대본 복사됨',
+          streamOn: '저화질 스트리밍 영상', streamOff: '원본 페이지', streamNone: '저화질 스트리밍 영상이 없어요',
+          streamOld: '저화질 영상이 지금 영상과 길이가 달라요 (예전 렌더)', streamFail: '저화질 영상을 재생하지 못했어요' },
     en: { loading: 'Loading…', play: 'Play', dropLabel: 'Frame drop', normal: 'normal', copied: 'Copied', copyFailed: 'Could not copy',
           shotCopied: 'Screenshot command copied', atCopied: 'Screenshot command for this moment (--at) copied',
-          scriptCopied: 'Whole script copied' },
+          scriptCopied: 'Whole script copied', streamOn: 'Low-bitrate stream', streamOff: 'Original page',
+          streamNone: 'No low-bitrate stream for this video', streamOld: 'The stream is of an older render (length differs)',
+          streamFail: 'The stream could not play' },
   }[lang.startsWith('ko') ? 'ko' : 'en'];
 
   // ---------- state ----------
@@ -54,6 +58,14 @@
   });
   audio.preservesPitch = true;
   if (audioOk) audio.src = DATA.audio;
+
+  // Y: the low-bitrate streaming copy of the rendered MP4 instead of the page (tailnet-serve: /watch/<site>/stream.mp4).
+  // While it is on, that <video> is the clock instead of the narration — every key works the same on it — and the stage
+  // is not drawn. Only when such a copy exists and has this video's length (a copy of an older render is refused).
+  const STREAM = { on: false, ok: false, el: null, url: null, dur: 0, checked: null, busy: false };
+  let media = audio;                                   // the element the clock follows: the narration, or the stream
+  const mediaOk = () => (STREAM.on ? STREAM.ok : audioOk);
+  const mediaDur = () => (STREAM.on ? STREAM.dur : audioDur);
 
   // Opening the page: a black screen with one loading bar, then the video plays at once (no start buttons). ?warm also
   // warms up first (paints the whole video once — the second half of the bar), ?watch warms up and turns the frame-drop
@@ -304,6 +316,7 @@
   }
 
   function render() {
+    if (STREAM.on) { savePos(); ui.update(); return; }   // the stream shows the picture: the stage rests
     // never sit exactly on 0: GSAP skips zero-duration sets placed at 0 until the playhead moves past them
     tl.time(clamp(t, 1e-4, tl.duration()), false);
     // fn(t, redraw): redraw is true once after the canvases were re-sized (window resize, fullscreen) — code that skips
@@ -374,15 +387,15 @@
     watchFrame();
     if (playing && !audioStarting) {
       let next = anchorT + (now() - anchorPerf) * rate;
-      if (audioOk && next < audioDur && !audio.paused && !audio.seeking) {
-        const drift = audio.currentTime - next;
-        if (Math.abs(drift) > 0.25) { anchorT = audio.currentTime; anchorPerf = now(); next = anchorT; }
+      if (mediaOk() && next < mediaDur() && !media.paused && !media.seeking) {
+        const drift = media.currentTime - next;
+        if (Math.abs(drift) > 0.25) { anchorT = media.currentTime; anchorPerf = now(); next = anchorT; }
         else if (Math.abs(drift) > 0.015) { anchorT += drift * 0.1; next += drift * 0.1; }
       }
       if (next >= duration) {
         next = duration;
         playing = false;
-        audio.pause();
+        media.pause();
         document.body.classList.remove('vp-playing');
         document.body.classList.add('vp-ended');
       }
@@ -398,12 +411,12 @@
     watchSkip(700);
     if (t >= duration - 1e-3) t = 0;
     document.body.classList.remove('vp-ended');
-    if (t < audioDur && audioOk) {
+    if (t < mediaDur() && mediaOk()) {
       audioStarting = true;
-      audio.currentTime = t;
+      media.currentTime = t;
       try {
-        await audio.play();
-        anchorT = audio.currentTime;
+        await media.play();
+        anchorT = media.currentTime;
       } catch (err) {
         if (err && err.name === 'NotAllowedError') {
           audioStarting = false;
@@ -426,7 +439,8 @@
   function pause() {
     if (!DW.ours) DW.back = null;
     playing = false;
-    audio.pause();
+    media.pause();
+    if (STREAM.on && STREAM.ok) t = clamp(media.currentTime, 0, duration);   // stop on the frame the video shows
     document.body.classList.remove('vp-playing');
     render();
   }
@@ -439,12 +453,14 @@
     if (playing) {
       anchorT = t;
       anchorPerf = now();
-      if (t < audioDur && audioOk) {
-        audio.currentTime = t;
-        if (audio.paused) audio.play().catch(() => {});
+      if (t < mediaDur() && mediaOk()) {
+        media.currentTime = t;
+        if (media.paused) media.play().catch(() => {});
       } else {
-        audio.pause();
+        media.pause();
       }
+    } else if (STREAM.on && STREAM.ok) {
+      media.currentTime = t;                           // paused: show that frame (←/→, ,/., Home, the debug bar)
     }
     render();
   }
@@ -742,6 +758,7 @@
     rate = r;
     audio.defaultPlaybackRate = r;
     audio.playbackRate = r;
+    if (STREAM.el) { STREAM.el.defaultPlaybackRate = r; STREAM.el.playbackRate = r; }
     toast(r === 1 ? `1x (${TXT.normal})` : r + 'x');
   }
   // S: copy the current time, cue id and line (for review notes); falls back to execCommand where the Clipboard API is refused
@@ -760,6 +777,80 @@
   function stepRate(dir) {
     const i = RATES.indexOf(rate);
     setRate(RATES[clamp(i + dir, 0, RATES.length - 1)]);
+  }
+
+  function streamUrl() {
+    const q = params.get('stream');                   // ?stream=<url> names one by hand
+    if (q) return q;
+    if (!/^https?:$/.test(location.protocol)) return null;   // file:// — no server, no stream
+    const site = location.pathname.split('/').filter(Boolean)[0];
+    return site ? `/watch/${encodeURIComponent(site)}/stream.mp4` : null;
+  }
+  // is there a stream of this video? (asked on Y until one is found): its length must match the video's. A miss is not
+  // kept, so a copy made after the page was opened (or a slow first answer) is found on the next Y
+  function checkStream() {
+    if (STREAM.checked) return STREAM.checked;
+    STREAM.checked = new Promise((res) => {
+      const url = streamUrl();
+      if (!url) return res('none');
+      const v = document.createElement('video');
+      v.className = 'vp-stream';
+      v.playsInline = true;
+      v.preload = 'metadata';
+      v.preservesPitch = true;
+      let settled = false;
+      const done = (r) => {
+        if (settled) return;                           // an error after the copy was taken is the error listener's
+        settled = true;
+        clearTimeout(timer);
+        if (r !== 'ok') { STREAM.checked = null; v.removeAttribute('src'); }
+        res(r);
+      };
+      const timer = setTimeout(() => done('none'), 8000);
+      v.addEventListener('loadedmetadata', () => {
+        if (Math.abs(v.duration - duration) > 1) return done('old');
+        STREAM.el = v; STREAM.url = url; STREAM.dur = v.duration; STREAM.ok = true;
+        v.defaultPlaybackRate = rate; v.playbackRate = rate;
+        v.addEventListener('error', () => { STREAM.ok = false; if (STREAM.on) { toast(TXT.streamFail, 1600); toggleStream(); } });
+        done('ok');
+      }, { once: true });
+      v.addEventListener('error', () => done('none'), { once: true });
+      v.src = url;
+    });
+    return STREAM.checked;
+  }
+  async function toggleStream() {
+    if (STREAM.busy) return;                           // a second Y while the first is still looking
+    if (!STREAM.on) {
+      STREAM.busy = true;
+      const r = await checkStream();
+      STREAM.busy = false;
+      if (r !== 'ok' || !STREAM.ok) { toast(r === 'old' ? TXT.streamOld : TXT.streamNone, 1600); return; }
+    }
+    const was = playing;
+    if (playing) pause();
+    if (!STREAM.on) {
+      STREAM.on = true;
+      audio.pause();
+      if (window.MEDIA && MEDIA.setMuted) MEDIA.setMuted(true);   // the page's own clips stop: the stream carries their sound
+      stage.querySelectorAll('video, audio').forEach((m) => m.pause());
+      if (!STREAM.el.isConnected) document.body.appendChild(STREAM.el);
+      STREAM.el.preload = 'auto';
+      STREAM.el.currentTime = t;
+      media = STREAM.el;
+      document.body.classList.add('vp-streaming');
+      toast(TXT.streamOn, 1200);
+    } else {
+      STREAM.el.pause();
+      STREAM.on = false;
+      media = audio;
+      if (window.MEDIA && MEDIA.setMuted) MEDIA.setMuted(false);
+      document.body.classList.remove('vp-streaming');
+      refit = true;                                    // the stage draws everything again at t
+      toast(TXT.streamOff, 1200);
+    }
+    render();
+    if (was) play();
   }
 
   function fullscreen() {
@@ -813,6 +904,7 @@
       const text = DATA.cues.map((c) => String(c.text || '').trim()).filter(Boolean).join('\n');
       copyText(text).then((ok) => toast(ok ? `${TXT.scriptCopied} · ${DATA.cues.length}` : TXT.copyFailed, 1400));
     }
+    else if (is('KeyY', 'y', 'Y')) toggleStream();
     else if (is('KeyD', 'd', 'D')) ui.toggleDebug();
   });
 
