@@ -468,6 +468,9 @@ cd <스킬 폴더>/script-to-motion/scripts && npm install
 맥에서 도는 **호스트 서버**가 이 일을 받아 맥의 그래픽 칩(Metal)과 하드웨어 압축(VideoToolbox)으로 처리합니다. 컨테이너에는
 그래픽 칩이 없어서 직접 하면 몇 배 느립니다(시트 한 장: 컨테이너 36초, M3 Pro 맥 4초).
 
+0. **공유 폴더 확인** — 컨테이너의 폴더(예: `/shared`)가 맥의 어느 폴더인지 확인합니다. 사람마다 다르며, Docker Desktop의
+   Settings → Resources → File sharing이나 컨테이너를 만든 명령의 `-v <맥 폴더>:<컨테이너 폴더>`에 있습니다. 이 맥 폴더를 1단계에서
+   설치된 `config.json`의 `"shared"`에 적습니다(`scripts/host/INSTALL.md` 3-2).
 1. **맥: 설치** — `cd <스킬>/scripts/host && node install.mjs`. 서버를 공유 폴더 밖(`~/Library/Application Support/script-to-motion/host`)에
    복사합니다. 공유 폴더는 컨테이너가 고칠 수 있는 곳이라, 서버는 공유 폴더 안의 사본으로는 켜지지 않습니다.
    맥에는 Node.js, Google Chrome(`/Applications`에 설치), ffmpeg(`brew install ffmpeg`)가 있어야 합니다.

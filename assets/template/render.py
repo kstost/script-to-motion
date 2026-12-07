@@ -94,6 +94,10 @@ IS_MAC = sys.platform == 'darwin'
 # ~/.cache/motion-render-venv, or wherever MOTION_RENDER_VENV points
 VENV = Path(os.environ.get('MOTION_RENDER_VENV') or (Path.home() / '.cache' / 'motion-render-venv'))
 VPY = VENV / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+# the Playwright the environment gets: the version of the skill's scripts/package.json and scripts/host/package.json
+# (playwright-core) — keep all three the same. In a container the host server's browser is driven by this client, and the
+# two must share the minor version (host_conf); a version the environment already has with another minor is replaced
+PLAYWRIGHT = '1.64.1'
 # Playwright's browsers go into the environment too: `playwright install` tidies the folder it installs into, and in the shared
 # cache (~/Library/Caches/ms-playwright, ~/.cache/ms-playwright) that would remove browsers other programs still use
 os.environ.setdefault('PLAYWRIGHT_BROWSERS_PATH', str(VENV / 'ms-playwright'))
@@ -258,7 +262,15 @@ def bootstrap():
     have = lambda mod: subprocess.run([str(VPY), '-c', f'import {mod}'], capture_output=True).returncode == 0
     # in a container the browser and ffmpeg are the host's (host_conf): only the Playwright client is installed here
     in_box = Path('/.dockerenv').exists() or Path('/run/.containerenv').exists()
-    pkgs = ([] if have('playwright') else ['playwright']) + \
+    def pw_version():
+        r = subprocess.run([str(VPY), '-c', 'from importlib.metadata import version; print(version("playwright"))'],
+                           capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else None
+    pw = pw_version()
+    pw_ok = pw is not None and pw.split('.')[:2] == PLAYWRIGHT.split('.')[:2]
+    if pw and not pw_ok:
+        say(f'가상환경의 Playwright {pw}를 스킬이 맞춰 둔 {PLAYWRIGHT}로 바꿉니다')
+    pkgs = ([] if pw_ok else [f'playwright=={PLAYWRIGHT}']) + \
         ([] if in_box or shutil.which('ffmpeg') or have('imageio_ffmpeg') else ['imageio-ffmpeg'])
     if pkgs:
         # a venv made without pip (Debian/Ubuntu without python3-venv: ensurepip is missing — venv stops after making the
@@ -274,6 +286,8 @@ def bootstrap():
         step([str(VPY), '-m', 'pip', 'install', '--quiet', '--upgrade', 'pip'], 'pip를 올리지 못했습니다 — 네트워크(프록시)를 확인하고 다시 실행하세요')
         step([str(VPY), '-m', 'pip', 'install', '--quiet'] + pkgs, f'{", ".join(pkgs)} 를 설치하지 못했습니다 — 네트워크(프록시)를 확인하고 다시 실행하세요')
     mark = VENV / '.chromium-installed'
+    if not pw_ok and mark.exists():                    # another Playwright wants its own Chromium build
+        mark.unlink()
     if not mark.exists() and not in_box:
         say('Chromium 내려받는 중… (처음 한 번)')
         step([str(VPY), '-m', 'playwright', 'install', 'chromium'], 'Chromium을 내려받지 못했습니다 — 네트워크(프록시)를 확인하고 다시 실행하세요')
@@ -581,9 +595,14 @@ def host_conf():
         host_stop(f'호스트 서버({url})가 응답하지 않습니다 ({str(e)[:120]})')
     mine, theirs = version('playwright').split('.')[:2], str(conf.get('playwright', '')).split('.')[:2]
     if mine != theirs:
+        if mine != PLAYWRIGHT.split('.')[:2]:          # this environment's Playwright is not the one render.py installs
+            fix = (f'가상환경 밖의 python3로 render.py를 다시 실행하세요 — 가상환경의 Playwright를 {PLAYWRIGHT}로 바꿉니다'
+                   f' (--no-venv라면: pip install "playwright=={PLAYWRIGHT}")')
+        else:                                           # the host server runs another one: its installed copy is older or newer
+            fix = ('호스트(Mac)에서 스킬의 scripts/host 로 가서 node install.mjs 로 서버를 갱신하고 다시 켜세요 — 그래도 다르면 '
+                   'scripts/package.json, scripts/host/package.json 의 playwright-core 와 render.py 의 PLAYWRIGHT 를 같은 버전으로 맞춥니다')
         host_stop(f'호스트 서버의 Playwright는 {conf.get("playwright")}, 여기(가상환경)는 {version("playwright")} — 두 버전의 '
-                  f'앞 두 자리가 같아야 합니다 (스킬의 scripts/host/package.json 의 playwright-core 를 맞추고 install.mjs 로 갱신, '
-                  f'또는 가상환경에 pip install "playwright=={conf.get("playwright")}")')
+                  f'앞 두 자리가 같아야 합니다. {fix}')
     _HOST.update(url=url, conf=conf, cfg=cfg)
     return _HOST
 

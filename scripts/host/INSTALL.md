@@ -72,13 +72,26 @@ node install.mjs
 
 ffmpeg와 Blender는 공유 폴더 밖에 있어야 합니다. 공유 폴더 안이면 서버가 켜지지 않습니다.
 
-### 3-3. Mac: (선택) Blender
+### 3-3. Mac: render.py 가상환경 (처음 한 번)
+
+```bash
+python3 "<Mac 공유 폴더>/<아무 영상 프로젝트>/render.py" --to 1
+```
+
+- render.py가 처음 실행될 때 `~/.cache/motion-render-venv`에 가상환경을 만들고 Playwright와 Chromium을 그 안에 받습니다.
+  호스트 서버는 컨테이너가 맡긴 렌더(`POST /render`, 아래 「렌더 샌드박스」)를 이 가상환경의 Python으로 돌립니다.
+- 이걸 하지 않으면 서버 시작 화면에 `render: off — no …/motion-render-venv/bin/python`이 나옵니다. 브라우저와 ffmpeg는
+  그대로 되고, 컨테이너의 render.py는 프레임마다 Mac의 브라우저를 불러 그립니다(느림).
+- 프로젝트 폴더에 1초짜리 `movie_…mp4`가 하나 생깁니다. 지워도 됩니다.
+- 영상 프로젝트가 아직 없으면 스킬의 `assets/template`을 써도 됩니다: `python3 "<Mac 공유 폴더>/script-to-motion/assets/template/render.py" --to 1`.
+
+### 3-4. Mac: (선택) Blender
 
 컨테이너에서 3D 에셋을 만들려면 `BLENDER.md`의 1~7단계를 따릅니다. 설치, 한 번 직접 열기, 샌드박스 측정(약 26분)을 합니다.
 컨테이너는 Blender를 호스트에서만 실행합니다. 호스트에 Blender가 없으면 컨테이너의 Blender 작업(`blender_mcp.mjs`,
 `setup_blender.mjs`)은 이유를 말하고 멈춥니다. 브라우저와 ffmpeg 작업은 Blender가 없어도 모두 동작합니다.
 
-### 3-4. Mac: 서버 켜기
+### 3-5. Mac: 서버 켜기
 
 ```bash
 node "$HOME/Library/Application Support/script-to-motion/host/host-server.mjs"
@@ -155,7 +168,7 @@ Chrome은 macOS 샌드박스 안에서 돕니다. 컨테이너가 Chrome을 움�
   컨테이너의 render.py는 예전처럼 프레임마다 호스트 브라우저를 불러 그립니다.
 - 컨테이너에서 일부러 예전 방식으로 돌리려면 `render.py --no-host-render`.
 
-### 3-5. 컨테이너: 연결 (한 번)
+### 3-6. 컨테이너: 연결 (한 번)
 
 컨테이너 안에서:
 
@@ -171,7 +184,7 @@ node <스킬>/scripts/setup_browser.mjs --remote ws://host.docker.internal:47801
 - 기록 위치: `~/.cache/motion-video-deps/remote-browser.json`. 지우려면 `--remote off`.
 - `render.py`는 처음 실행할 때 자기 Python 환경을 스스로 만듭니다. 따로 설치할 것은 없습니다.
 
-### 3-6. 확인
+### 3-7. 확인
 
 컨테이너에서:
 
@@ -186,7 +199,7 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
 
 ## 4. 구동 (평소)
 
-- **켜기**: Mac 터미널에서 3-4의 명령을 실행하고 그 창을 열어 둡니다. 컨테이너에서 영상 작업을 하는 동안 켜져 있어야 합니다.
+- **켜기**: Mac 터미널에서 3-5의 명령을 실행하고 그 창을 열어 둡니다. 컨테이너에서 영상 작업을 하는 동안 켜져 있어야 합니다.
 - **끄기**: 그 터미널에서 Ctrl+C. 토큰 파일을 지우고 Chrome을 닫습니다.
 - **창 보기**: `--show`를 붙이면 Chrome 창이 보입니다. 도구가 하는 일을 눈으로 볼 때만 씁니다.
   ```bash
@@ -232,11 +245,12 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
 | 언제 | 할 일 |
 |---|---|
 | 스킬의 `scripts/host` 파일이 바뀌었을 때 | `cd <스킬>/scripts/host && node install.mjs` → 출력에서 바뀐 파일(`~`, `+`) 확인 → 서버를 Ctrl+C로 끄고 다시 켜기 |
-| 컨테이너 도구가 서버를 갱신하라고 할 때(`이전 버전의 서버입니다`, `update the server`)나 Playwright 버전이 다르다고 할 때 | 위와 같음 |
+| 컨테이너 도구가 서버를 갱신하라고 할 때(`이전 버전의 서버입니다`, `update the server`) | 위와 같음 |
+| Playwright 버전이 다르다고 할 때(`호스트 서버의 Playwright는 …, 여기(가상환경)는 …`) | 메시지 끝에 할 일이 나옵니다. 컨테이너 쪽이 다르면 컨테이너에서 render.py를 가상환경 밖의 `python3`로 다시 실행하면 render.py가 스킬이 맞춰 둔 버전으로 바꿉니다. 서버 쪽이 다르면 위처럼 `install.mjs` → 서버 다시 켜기 |
 | macOS를 업데이트했을 때 | Blender 측정(`BLENDER.md` 「측정」) → 서버 다시 켜기 |
 | Blender를 새로 설치하거나 버전을 바꿨을 때 | `BLENDER.md` 「업데이트할 때」 → 측정 → 서버 다시 켜기 |
 | ffmpeg를 업그레이드했을 때 | 서버 다시 켜기 |
-| 컨테이너를 새로 만들었을 때 | 3-5를 다시 |
+| 컨테이너를 새로 만들었을 때 | 3-6을 다시 |
 
 설치본은 `install.mjs`를 실행할 때만 바뀝니다. 스킬을 고쳐도 `install.mjs`를 돌리기 전에는 서버가 예전 코드로 돕니다.
 
@@ -244,8 +258,8 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
 
 | 증상 | 원인과 할 일 |
 |---|---|
-| 컨테이너 도구가 `start it on the host …`라며 멈춤 | 서버가 꺼져 있습니다. 3-4로 켜기. 켜져 있다면 3-5 연결을 다시 |
-| `this copy is inside a shared folder` | 공유 폴더 안의 사본으로 켰습니다. 설치본(3-4의 경로)으로 켜기 |
+| 컨테이너 도구가 `start it on the host …`라며 멈춤 | 서버가 꺼져 있습니다. 3-5로 켜기. 켜져 있다면 3-6 연결을 다시 |
+| `this copy is inside a shared folder` | 공유 폴더 안의 사본으로 켰습니다. 설치본(3-5의 경로)으로 켜기 |
 | `no …/config.json` | 설치를 안 했습니다. 3-1 |
 | `"shared" lists no folder` / `… is not a folder` | `config.json`의 `shared` 경로 확인 |
 | `port 47801 is in use` | 이미 켜져 있습니다. 다시 켜려면 켜져 있는 쪽을 Ctrl+C로 먼저 끄기 |
@@ -254,12 +268,14 @@ curl -s -H 'Host: localhost' http://host.docker.internal:47801/config
 | `Chrome did not start` / `no Chrome at …` | Google Chrome이 `/Applications`에 있는지 확인. 다른 위치면 `config.json`에 `"chrome"` |
 | `Chrome at …: the browser's sandbox closes /Users and /Volumes` | Chrome을 `/Applications`에 설치 |
 | `the temporary folder … lies under /Users` | `TMPDIR`을 홈 폴더 밖으로(기본값이면 나오지 않습니다) |
-| 컨테이너 도구가 `no valid X-Host-Token` / `.host-server-token 이 없습니다`라며 멈춤 | 서버가 꺼져 있거나, 컨테이너의 스킬이 예전 버전입니다. 서버를 켜고, 컨테이너에서 3-5를 다시 |
+| 컨테이너 도구가 `no valid X-Host-Token` / `.host-server-token 이 없습니다`라며 멈춤 | 서버가 꺼져 있거나, 컨테이너의 스킬이 예전 버전입니다. 서버를 켜고, 컨테이너에서 3-6을 다시 |
 | `ffmpeg: none — install it` | `brew install ffmpeg`, 또는 `config.json`에 `"ffmpeg"` 경로 |
 | `config.json "ffmpeg"/"blender": … is inside a shared folder` | 그 프로그램을 공유 폴더 밖으로 옮기기 |
 | `blender: off — …` | 뒤에 나오는 이유를 보고 `BLENDER.md` 「켜졌는지 확인」의 표 |
-| 컨테이너의 `blender_mcp.mjs`가 `in a container Blender runs only on the host`라며 멈춤 | 서버가 꺼져 있거나 호스트의 Blender가 꺼져 있습니다. 메시지 앞부분에 어느 쪽인지 나옵니다. 서버는 3-4, Blender는 `BLENDER.md` |
+| 컨테이너의 `blender_mcp.mjs`가 `in a container Blender runs only on the host`라며 멈춤 | 서버가 꺼져 있거나 호스트의 Blender가 꺼져 있습니다. 메시지 앞부분에 어느 쪽인지 나옵니다. 서버는 3-5, Blender는 `BLENDER.md` |
 | 컨테이너의 `tts.mjs`가 `the host's ffmpeg could not make narration.mp3`라며 멈춤 | 서버 터미널에 나온 이유를 확인하고 tts.mjs를 다시 실행합니다. 녹음한 음성은 저장되어 있어 다시 요금이 들지 않습니다 |
+| `render: off — no …/motion-render-venv/bin/python` | Mac에 render.py 가상환경이 없습니다. 3-3 → 서버 다시 켜기 |
+| 서버 시작 화면의 `shared:`가 비었거나 컨테이너 연결(3-6)이 공유 폴더를 찾지 못함 | `config.json`의 `shared`가 Docker가 실제로 연결한 Mac 폴더인지 확인(1장의 `<Mac 공유 폴더>` 확인 방법) |
 | `blender: … measure again` | macOS나 Blender가 바뀌었습니다. Blender 측정 → 서버 다시 켜기 |
 
 ## 7. 파일 위치
